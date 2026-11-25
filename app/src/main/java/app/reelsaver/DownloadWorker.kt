@@ -1,0 +1,203 @@
+package app.reelsaver
+
+import android.content.Context
+import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+object DownloadQueue {
+    const val TAG = "download"
+    const val TITLE_PREFIX = "title:"
+    const val TIME_PREFIX = "time:"
+
+    fun enqueue(context: Context, plan: DownloadPlan) {
+        val now = System.currentTimeMillis()
+        val dir = File(context.filesDir, "jobs").apply { mkdirs() }
+        val file = File(dir, "$now-${plan.shortcode}.json")
+        file.writeText(plan.toJson().toString())
+
+        val request = OneTimeWorkRequestBuilder<DownloadWorker>()
+            .setInputData(workDataOf(DownloadWorker.KEY_PLAN to file.absolutePath))
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .addTag(TAG)
+            .addTag(TITLE_PREFIX + plan.title)
+            .addTag(TIME_PREFIX + now)
+            .build()
+        WorkManager.getInstance(context).enqueue(request)
+    }
+}
+
+class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+
+    private val notificationId = id.hashCode()
+    private var title = "Reel Saver"
+    private var lastUpdate = 0L
+
+    override suspend fun getForegroundInfo(): ForegroundInfo =
+        Notifications.foregroundInfo(
+            notificationId,
+            Notifications.progress(applicationContext, title, "Starting download…", null)
+        )
+
+    override suspend fun doWork(): Result {
+        val planPath = inputData.getString(KEY_PLAN)
+            ?: return Result.failure(workDataOf(KEY_MESSAGE to "Missing job file"))
+        val planFile = File(planPath)
+        val plan = try {
+            DownloadPlan.fromJson(JSONObject(planFile.readText()))
+        } catch (e: Exception) {
+            return Result.failure(workDataOf(KEY_MESSAGE to "Couldn't read the job: ${e.message}"))
+        }
+        title = plan.title
+
+        try {
+            setForeground(getForegroundInfo())
+        } catch (e: Exception) {
+            // Android can refuse a foreground service when the app is in the background; reels are small, so carry on.
+            Log.w(TAG, "Running without a foreground service", e)
+        }
+
+        val workDir = File(applicationContext.cacheDir, "downloads/$id").apply { mkdirs() }
+        var finished = false
+        try {
+            val saved = mutableListOf<Uri>()
+            val count = plan.entries.size
+            plan.entries.forEachIndexed { i, entry ->
+                val label = if (count > 1) "Video ${i + 1} of $count" else "Video"
+                val out = File(workDir, "out-$i.mp4")
+                produce(plan, entry, workDir, i, out, label)
+                report("$label: saving to gallery", null, force = true)
+                saved += GallerySaver.saveVideo(applicationContext, out, fileName(plan, i, count))
+                out.delete()
+            }
+            val qualities = plan.entries.joinToString(", ") { it.quality }
+            val message = "Saved ${saved.size} video${if (saved.size == 1) "" else "s"} ($qualities) " +
+                "to Movies/${GallerySaver.FOLDER}"
+            Notifications.show(
+                applicationContext, notificationId + 1,
+                Notifications.done(applicationContext, plan.title, message, saved)
+            )
+            finished = true
+            return Result.success(workDataOf(KEY_MESSAGE to message))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Download failed", e)
+            val message = e.message ?: e.javaClass.simpleName
+            Notifications.show(
+                applicationContext, notificationId + 1,
+                Notifications.failed(applicationContext, plan.title, message)
+            )
+            finished = true
+            return Result.failure(workDataOf(KEY_MESSAGE to message))
+        } finally {
+            Notifications.cancel(applicationContext, notificationId)
+            workDir.deleteRecursively()
+            if (finished) planFile.delete() // keep it if Android stopped us, so the retry can run
+        }
+    }
+
+    private suspend fun produce(plan: DownloadPlan, e: MediaEntry, dir: File, i: Int, out: File, label: String) {
+        if (e.videoUrl != null) {
+            try {
+                val video = File(dir, "v-$i.mp4")
+                download(e.videoUrl, video, plan.userAgent) { p -> report("$label: video ${e.quality}", p) }
+                var audio: File? = null
+                if (e.audioUrl != null) {
+                    audio = File(dir, "a-$i.mp4")
+                    download(e.audioUrl, audio, plan.userAgent) { p -> report("$label: audio", p) }
+                }
+                report("$label: joining video and audio", null, force = true)
+                Muxer.mux(video, audio, out)
+                video.delete()
+                audio?.delete()
+                return
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                if (e.progressiveUrl == null) throw ex
+                Log.w(TAG, "Best-quality tracks failed, falling back to the single MP4", ex)
+            }
+        }
+        val url = e.progressiveUrl ?: throw IOException("Instagram gave no downloadable video file")
+        download(url, out, plan.userAgent) { p -> report("$label: downloading", p) }
+    }
+
+    private suspend fun download(
+        url: String,
+        dest: File,
+        userAgent: String,
+        onProgress: suspend (Int?) -> Unit,
+    ): Unit = withContext(Dispatchers.IO) {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20_000
+            readTimeout = 30_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", userAgent)
+            setRequestProperty("Referer", "https://www.instagram.com/")
+            setRequestProperty("Accept", "*/*")
+        }
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) throw IOException("Instagram's video server answered HTTP $code")
+            val total = conn.contentLengthLong
+            var done = 0L
+            conn.inputStream.use { input ->
+                dest.outputStream().use { output ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        ensureActive()
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        output.write(buf, 0, n)
+                        done += n
+                        onProgress(if (total > 0) (done * 100 / total).toInt() else null)
+                    }
+                }
+            }
+            if (total > 0 && done < total) throw IOException("The download was cut off")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private suspend fun report(text: String, percent: Int?, force: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastUpdate < 700) return
+        lastUpdate = now
+        val line = if (percent != null) "$text $percent%" else text
+        setProgress(workDataOf(KEY_PROGRESS to line))
+        Notifications.show(applicationContext, notificationId, Notifications.progress(applicationContext, title, text, percent))
+    }
+
+    private fun fileName(plan: DownloadPlan, i: Int, count: Int): String {
+        val base = "${plan.username ?: "instagram"}_${plan.shortcode}" + if (count > 1) "_${i + 1}" else ""
+        return base.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".mp4"
+    }
+
+    companion object {
+        const val KEY_PLAN = "plan"
+        const val KEY_MESSAGE = "message"
+        const val KEY_PROGRESS = "progress"
+        private const val TAG = "ReelSaver"
+    }
+}

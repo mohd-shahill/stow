@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Down arrow into a tray, kept inside the adaptive-icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M50,30h8v24l8,-8l5.6,5.6L54,69.2L36.4,51.6L42,46l8,8z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,72h40v6H34z" />
+</vector>
