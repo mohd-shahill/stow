@@ -71,8 +71,10 @@ async function __rsExtract(code) {
     }
 
     var photoOnly = null;
+    // media_type 1 = photo post: its image data is complete, so no need to wait for video data.
+    function isPhotoPost(n) { return !!(n && n.media_type === 1 && n.image_versions2); }
     function check(item, via) {
-      if (hasVideo(item)) { send({ ok: true, item: item, via: via, loggedIn: loggedIn, code: code }); return true; }
+      if (hasVideo(item) || isPhotoPost(item)) { send({ ok: true, item: item, via: via, loggedIn: loggedIn, code: code }); return true; }
       if (hasAnyMedia(item)) photoOnly = item;
       return false;
     }

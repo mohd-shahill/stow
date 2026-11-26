@@ -10,7 +10,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -58,14 +57,14 @@ object Notifications {
     fun foregroundInfo(id: Int, notification: Notification): ForegroundInfo =
         ForegroundInfo(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
 
-    fun done(context: Context, title: String, message: String, saved: List<Uri>): Notification {
+    fun done(context: Context, title: String, message: String, saved: List<GallerySaver.Saved>): Notification {
         val first = saved.firstOrNull()
         val tap = if (first != null) {
             val view = Intent(Intent.ACTION_VIEW)
-                .setDataAndType(first, "video/mp4")
+                .setDataAndType(first.uri, first.mime)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             PendingIntent.getActivity(
-                context, first.hashCode(), view,
+                context, first.uri.hashCode(), view,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
         } else {

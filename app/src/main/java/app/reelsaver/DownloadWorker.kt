@@ -1,7 +1,6 @@
 package app.reelsaver
 
 import android.content.Context
-import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import androidx.work.Constraints
@@ -79,19 +78,33 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val workDir = File(applicationContext.cacheDir, "downloads/$id").apply { mkdirs() }
         var finished = false
         try {
-            val saved = mutableListOf<Uri>()
+            val saved = mutableListOf<GallerySaver.Saved>()
             val qualities = mutableListOf<String>()
             val count = plan.entries.size
             plan.entries.forEachIndexed { i, entry ->
-                val label = if (count > 1) "Video ${i + 1} of $count" else "Video"
-                val out = File(workDir, "out-$i.mp4")
-                qualities += produce(plan, entry, workDir, i, out, label)
-                report("$label: saving to gallery", null, force = true)
-                saved += GallerySaver.saveVideo(applicationContext, out, fileName(plan, i, count))
-                out.delete()
+                val kind = if (entry.isPhoto) "Photo" else "Video"
+                val label = if (count > 1) "$kind ${i + 1} of $count" else kind
+                if (entry.isPhoto) {
+                    val img = File(workDir, "img-$i")
+                    download(entry.imageUrl!!, img, plan.userAgent) { p -> report("$label: downloading", p) }
+                    val type = GallerySaver.imageType(img)
+                    report("$label: saving to gallery", null, force = true)
+                    saved += GallerySaver.saveImage(applicationContext, img, fileName(plan, i, count, type.extension), type)
+                    qualities += entry.quality
+                    img.delete()
+                } else {
+                    val out = File(workDir, "out-$i.mp4")
+                    qualities += produce(plan, entry, workDir, i, out, label)
+                    report("$label: saving to gallery", null, force = true)
+                    saved += GallerySaver.saveVideo(applicationContext, out, fileName(plan, i, count, "mp4"))
+                    out.delete()
+                }
             }
-            val message = "Saved ${saved.size} video${if (saved.size == 1) "" else "s"} " +
-                "(${qualities.joinToString(", ")}) to Movies/${GallerySaver.FOLDER}"
+            val where = listOfNotNull(
+                "Pictures/${GallerySaver.FOLDER}".takeIf { plan.photos > 0 },
+                "Movies/${GallerySaver.FOLDER}".takeIf { plan.videos > 0 },
+            ).joinToString(" and ")
+            val message = "Saved ${plan.summary} (${qualities.joinToString(", ")}) to $where"
             Notifications.show(
                 applicationContext, notificationId + 1,
                 Notifications.done(applicationContext, plan.title, message, saved)
@@ -199,9 +212,9 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         Notifications.show(applicationContext, notificationId, Notifications.progress(applicationContext, title, text, percent))
     }
 
-    private fun fileName(plan: DownloadPlan, i: Int, count: Int): String {
+    private fun fileName(plan: DownloadPlan, i: Int, count: Int, extension: String): String {
         val base = "${plan.username ?: "instagram"}_${plan.shortcode}" + if (count > 1) "_${i + 1}" else ""
-        return base.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".mp4"
+        return base.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".$extension"
     }
 
     companion object {

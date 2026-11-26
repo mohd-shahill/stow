@@ -51,7 +51,7 @@ private sealed interface ShareUiState {
 /** Opens from Android's share sheet: Instagram → Share → Reel Saver. */
 class ShareActivity : ComponentActivity() {
 
-    private var state by mutableStateOf<ShareUiState>(ShareUiState.Working("Getting video info…"))
+    private var state by mutableStateOf<ShareUiState>(ShareUiState.Working("Getting the post…"))
     private var target: InstagramLinks.Target? = null
     private var job: Job? = null
     private lateinit var webHost: FrameLayout
@@ -103,7 +103,7 @@ class ShareActivity : ComponentActivity() {
     private fun start() {
         val t = target ?: return
         job?.cancel()
-        state = ShareUiState.Working("Getting video info…")
+        state = ShareUiState.Working("Getting the post…")
         job = lifecycleScope.launch {
             val result = InstagramExtractor(this@ShareActivity, webHost).extract(t)
             state = when (result) {
@@ -112,14 +112,15 @@ class ShareActivity : ComponentActivity() {
                         result.item, result.shortcode, WebViewSetup.userAgent(this@ShareActivity), Codecs::canDecode
                     )
                     if (plan.entries.isEmpty()) {
-                        ShareUiState.Failed(
-                            if (plan.photoCount > 0) "This post only has photos. Reel Saver downloads videos."
-                            else "Instagram didn't include a video in this post."
-                        )
+                        ShareUiState.Failed("Instagram didn't include a photo or video in this post.")
                     } else {
                         DownloadQueue.enqueue(this@ShareActivity, plan)
-                        val n = plan.entries.size
-                        val what = if (n == 1) "the ${plan.entries[0].quality} video" else "$n videos"
+                        val only = plan.entries.singleOrNull()
+                        val what = when {
+                            only == null -> plan.summary // "3 photos and 2 videos"
+                            only.isPhoto -> "the ${only.quality}" // "the 3072×4096 photo"
+                            else -> "the ${only.quality} video" // "the 720×406 VP9 video"
+                        }
                         ShareUiState.Queued(
                             "Downloading $what from @${plan.username ?: "instagram"}. " +
                                 "You'll get a notification when it's in your gallery."

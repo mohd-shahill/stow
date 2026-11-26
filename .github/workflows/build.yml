@@ -51,10 +51,10 @@ jobs:
           fi
           ls -la "$dir"
 
-      - name: Run the remuxer on every case
+      - name: Run unit tests (remuxer on every case, photo picker)
         env:
           REMUX_CASES: ${{ runner.temp }}/cases
-        run: gradle --no-daemon :app:testDebugUnitTest --tests app.reelsaver.Mp4RemuxerTest
+        run: gradle --no-daemon :app:testDebugUnitTest
 
       - name: Check outputs with ffmpeg
         run: bash tools/check-remux-output.sh "$RUNNER_TEMP/cases"

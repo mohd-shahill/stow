@@ -1,12 +1,12 @@
 # Reel Saver
 
-A personal Android app that saves Instagram reels and videos in the best quality Instagram has.
+A personal Android app that saves Instagram reels, videos and photos in the best quality Instagram has.
 
 ## How to use
 
-1. In Instagram, open a reel or post, tap **Share** (paper plane), then **Share to…** / **More**.
-2. Pick **Reel Saver**. A small card shows "Getting video info…", then the download runs in the background.
-3. The video is saved to **Movies/Reel Saver**. Tap the notification to play it.
+1. In Instagram, open a reel, video or photo post, tap **Share** (paper plane), then **Share to…** / **More**.
+2. Pick **Reel Saver**. A small card shows "Getting the post…", then the download runs in the background.
+3. Videos are saved to **Movies/Reel Saver**, photos to **Pictures/Reel Saver** (carousels: every item). Tap the notification to open it.
 
 You can also paste a link on the app's main screen.
 
@@ -20,8 +20,11 @@ the app offers a one-time login. The login cookie stays in the app on the phone.
   If it isn't there, it asks Instagram's web API the same way the website and yt-dlp do.
 - **Best quality:** Instagram stores the top quality as DASH: separate video-only and audio-only files.
   The app picks the highest `FBQualityLabel` (e.g. 1080p), preferring H.264 at equal quality.
-- **Joining:** Android's `MediaMuxer` joins video and audio into one MP4 without re-encoding, so there's no quality loss.
-  If that fails, it falls back to Instagram's single MP4 file.
+- **Photos:** the full-size original. Logged out, Instagram gives each photo several URLs with no sizes listed;
+  the size is in the URL's `stp` code (`p1080x1080` = scaled, `c0.504…` = square crop, none = original), see `PhotoPicker.kt`.
+- **Joining:** `Mp4Remuxer.kt` joins video and audio into one MP4 by copying the samples as they are, so there's
+  no quality loss and any codec works (many reels' best quality is VP9, which Android's `MediaMuxer` can't write to MP4).
+  `MediaMuxer` is the backup; if both fail, the app falls back to Instagram's single MP4 file.
 
 "Best quality" means the best copy Instagram kept. Many reels top out at 720p or 1080p,
 and Instagram encodes less-watched videos at lower quality.
@@ -45,5 +48,7 @@ Local build (needs JDK 17 and the Android SDK): open the folder in Android Studi
 | `MediaPlanner.kt`, `DashParser.kt` | Pick the best video/audio streams |
 | `DownloadWorker.kt` | Background download with notification (WorkManager) |
 | `Muxer.kt` | Joins video + audio into one MP4 |
-| `GallerySaver.kt` | Saves to Movies/Reel Saver |
+| `PhotoPicker.kt` | Picks the full-size photo |
+| `Mp4Remuxer.kt` | Joins DASH video + audio into one MP4 (any codec, no re-encoding) |
+| `GallerySaver.kt` | Saves to Movies/Reel Saver and Pictures/Reel Saver |
 | `LoginActivity.kt` | Optional Instagram login |

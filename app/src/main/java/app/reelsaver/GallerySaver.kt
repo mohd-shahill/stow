@@ -8,25 +8,71 @@ import android.provider.MediaStore
 import java.io.File
 import java.io.IOException
 
-/** Saves into Movies/Reel Saver so videos show up in the gallery. No storage permission needed on Android 10+. */
+/**
+ * Saves into the gallery: videos to Movies/Reel Saver, photos to Pictures/Reel Saver
+ * (Android only accepts photos under Pictures or DCIM). No storage permission needed on Android 10+.
+ */
 object GallerySaver {
     const val FOLDER = "Reel Saver"
 
-    fun saveVideo(context: Context, file: File, displayName: String): Uri {
+    data class Saved(val uri: Uri, val mime: String)
+
+    data class ImageType(val mime: String, val extension: String)
+
+    fun saveVideo(context: Context, file: File, displayName: String): Saved =
+        Saved(
+            insert(
+                context, file, displayName, "video/mp4", "${Environment.DIRECTORY_MOVIES}/$FOLDER",
+                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+            ),
+            "video/mp4",
+        )
+
+    fun saveImage(context: Context, file: File, displayName: String, type: ImageType): Saved =
+        Saved(
+            insert(
+                context, file, displayName, type.mime, "${Environment.DIRECTORY_PICTURES}/$FOLDER",
+                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+            ),
+            type.mime,
+        )
+
+    /** Reads the file's first bytes, since Instagram's URLs all end in .jpg whatever the format. */
+    fun imageType(file: File): ImageType {
+        val h = ByteArray(12)
+        val n = file.inputStream().use { it.read(h) }
+        fun ascii(from: Int, len: Int) = if (n >= from + len) String(h, from, len, Charsets.ISO_8859_1) else ""
+        return when {
+            n >= 2 && h[0] == 0xFF.toByte() && h[1] == 0xD8.toByte() -> ImageType("image/jpeg", "jpg")
+            n >= 4 && h[0] == 0x89.toByte() && ascii(1, 3) == "PNG" -> ImageType("image/png", "png")
+            ascii(0, 4) == "RIFF" && ascii(8, 4) == "WEBP" -> ImageType("image/webp", "webp")
+            ascii(4, 4) == "ftyp" && ascii(8, 4) in setOf("avif", "avis") -> ImageType("image/avif", "avif")
+            ascii(4, 4) == "ftyp" && ascii(8, 4) in setOf("heic", "heix", "mif1", "msf1") -> ImageType("image/heic", "heic")
+            else -> throw IOException("Instagram sent something that isn't a photo")
+        }
+    }
+
+    private fun insert(
+        context: Context,
+        file: File,
+        displayName: String,
+        mime: String,
+        relativePath: String,
+        collection: Uri,
+    ): Uri {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
-            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/$FOLDER")
-            put(MediaStore.Video.Media.IS_PENDING, 1)
+            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val uri = resolver.insert(collection, values) ?: throw IOException("Couldn't create the file in the gallery")
         try {
             val output = resolver.openOutputStream(uri) ?: throw IOException("Couldn't write to the gallery")
             output.use { out -> file.inputStream().use { it.copyTo(out) } }
             values.clear()
-            values.put(MediaStore.Video.Media.IS_PENDING, 0)
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
             return uri
         } catch (e: Exception) {

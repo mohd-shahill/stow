@@ -115,7 +115,7 @@ private fun MainScreen(
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Download a reel or video", style = MaterialTheme.typography.titleMedium)
+                        Text("Download a reel, video or photo", style = MaterialTheme.typography.titleMedium)
                         OutlinedTextField(
                             value = link,
                             onValueChange = { link = it },
@@ -137,9 +137,10 @@ private fun MainScreen(
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Fastest way", style = MaterialTheme.typography.titleMedium)
-                        Text("1. In Instagram, open the reel or post.")
+                        Text("1. In Instagram, open the reel, video or photo post.")
                         Text("2. Tap Share (the paper plane), then Share to… or More.")
-                        Text("3. Pick Reel Saver. The video is saved to Movies/${GallerySaver.FOLDER} in the best quality Instagram has.")
+                        Text("3. Pick Reel Saver. Everything in the post is saved in the best quality Instagram has: " +
+                            "videos to Movies/${GallerySaver.FOLDER}, photos to Pictures/${GallerySaver.FOLDER}.")
                     }
                 }
             }
