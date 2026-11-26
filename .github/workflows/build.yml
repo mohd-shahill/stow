@@ -2,11 +2,65 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   workflow_dispatch:
+    inputs:
+      video_url:
+        description: 'Optional: a real Instagram DASH video URL to test the remuxer on'
+        required: false
+        default: ''
+      audio_url:
+        description: 'Optional: the matching DASH audio URL'
+        required: false
+        default: ''
 
 jobs:
+  remux-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+
+      - name: Make test files shaped like Instagram's
+        run: bash tools/make-remux-fixtures.sh "$RUNNER_TEMP/cases"
+
+      - name: Download real Instagram tracks (manual runs with URLs only)
+        if: github.event_name == 'workflow_dispatch' && inputs.video_url != ''
+        continue-on-error: true
+        env:
+          VIDEO_URL: ${{ inputs.video_url }}
+          AUDIO_URL: ${{ inputs.audio_url }}
+        run: |
+          dir="$RUNNER_TEMP/cases/real_instagram"
+          mkdir -p "$dir"
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+          curl -fsS -A "$UA" -e https://www.instagram.com/ -o "$dir/video.mp4" "$VIDEO_URL" || { rm -rf "$dir"; exit 1; }
+          if [ -n "$AUDIO_URL" ]; then
+            curl -fsS -A "$UA" -e https://www.instagram.com/ -o "$dir/audio.mp4" "$AUDIO_URL" || { rm -rf "$dir"; exit 1; }
+          fi
+          ls -la "$dir"
+
+      - name: Run the remuxer on every case
+        env:
+          REMUX_CASES: ${{ runner.temp }}/cases
+        run: gradle --no-daemon :app:testDebugUnitTest --tests app.reelsaver.Mp4RemuxerTest
+
+      - name: Check outputs with ffmpeg
+        run: bash tools/check-remux-output.sh "$RUNNER_TEMP/cases"
+
   build:
+    needs: remux-test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

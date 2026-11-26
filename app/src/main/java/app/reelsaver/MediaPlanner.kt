@@ -1,6 +1,5 @@
 package app.reelsaver
 
-import android.os.Build
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -67,7 +66,13 @@ data class DownloadPlan(
 /** Picks the highest-quality streams Instagram offers for each video in a post. */
 object MediaPlanner {
 
-    fun plan(item: JSONObject, shortcode: String, userAgent: String): DownloadPlan {
+    /** [canDecode] says whether the phone can play a DASH codecs string (see [Codecs.canDecode]). */
+    fun plan(
+        item: JSONObject,
+        shortcode: String,
+        userAgent: String,
+        canDecode: (String) -> Boolean = { true },
+    ): DownloadPlan {
         val username = item.optJSONObject("user")?.str("username")
             ?: item.optJSONObject("owner")?.str("username")
         val carousel = item.optJSONArray("carousel_media")
@@ -79,21 +84,29 @@ object MediaPlanner {
         val entries = mutableListOf<MediaEntry>()
         var photos = 0
         for (m in medias) {
-            val entry = entryFor(m)
+            val entry = entryFor(m, canDecode)
             if (entry != null) entries += entry else photos++
         }
         return DownloadPlan(shortcode, username, userAgent, entries, photos)
     }
 
-    private fun entryFor(m: JSONObject): MediaEntry? {
+    private fun entryFor(m: JSONObject, canDecode: (String) -> Boolean): MediaEntry? {
         val tracks = m.str("video_dash_manifest")
             ?.let { runCatching { DashParser.parse(it) }.getOrDefault(emptyList()) }
             .orEmpty()
         val progressive = bestProgressive(m.optJSONArray("video_versions"))
 
+        // Any codec works now (Mp4Remuxer copies samples as they are), as long as the phone can play it.
         val video = tracks
-            .filter { it.isVideo && canMux(it.codecs) }
-            .maxWithOrNull(compareBy<Track>({ it.qualityRank }, { codecPreference(it.codecs) }, { it.bandwidth }))
+            .filter { it.isVideo && canDecode(it.codecs) }
+            .maxWithOrNull(
+                compareBy<Track>(
+                    { it.qualityRank },
+                    { it.width.toLong() * it.height },
+                    { codecPreference(it.codecs) },
+                    { it.bandwidth },
+                )
+            )
         val audio = tracks.filter { it.isAudio }.maxByOrNull { it.bandwidth }
 
         if (video == null && progressive == null) return null
@@ -108,12 +121,18 @@ object MediaPlanner {
                 videoUrl = video.url,
                 audioUrl = audio?.url,
                 progressiveUrl = progressive?.url,
-                quality = video.qualityText,
+                quality = describe(video),
                 codec = video.codecs.substringBefore('.'),
             )
         }
         val p = progressive ?: return null
         return MediaEntry(null, null, p.url, p.qualityText, "mp4")
+    }
+
+    /** "720×406 VP9": the manifest's size for the chosen stream, or its quality label. */
+    private fun describe(t: Track): String {
+        val size = if (t.width > 0 && t.height > 0) "${t.width}×${t.height}" else t.qualityText
+        return "$size ${Mp4Remuxer.codecName(t.codecs.substringBefore('.'))}".trim()
     }
 
     private data class Progressive(val url: String, val width: Int, val height: Int) {
@@ -132,19 +151,11 @@ object MediaPlanner {
         return list.maxByOrNull { it.width.toLong() * it.height }
     }
 
-    /** Codecs Android's MediaMuxer can write into an MP4 file. */
-    private fun canMux(codecs: String): Boolean = when {
-        codecs.isBlank() -> true
-        codecs.startsWith("avc") -> true
-        codecs.startsWith("hvc1") || codecs.startsWith("hev1") -> true
-        codecs.startsWith("av01") -> Build.VERSION.SDK_INT >= 34
-        else -> false // vp09 etc. need WebM, which can't hold Instagram's AAC audio
-    }
-
-    /** At equal quality prefer H.264, which every gallery app plays. */
+    /** At equal quality prefer H.264, which every app plays, then HEVC, VP9, AV1. */
     private fun codecPreference(codecs: String): Int = when {
-        codecs.isBlank() || codecs.startsWith("avc") -> 3
-        codecs.startsWith("hvc1") || codecs.startsWith("hev1") -> 2
+        codecs.isBlank() || codecs.startsWith("avc") -> 4
+        codecs.startsWith("hvc1") || codecs.startsWith("hev1") -> 3
+        codecs.startsWith("vp09") -> 2
         else -> 1
     }
 }

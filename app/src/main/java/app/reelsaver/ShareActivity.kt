@@ -108,7 +108,9 @@ class ShareActivity : ComponentActivity() {
             val result = InstagramExtractor(this@ShareActivity, webHost).extract(t)
             state = when (result) {
                 is InstagramExtractor.Result.Success -> {
-                    val plan = MediaPlanner.plan(result.item, result.shortcode, WebViewSetup.userAgent(this@ShareActivity))
+                    val plan = MediaPlanner.plan(
+                        result.item, result.shortcode, WebViewSetup.userAgent(this@ShareActivity), Codecs::canDecode
+                    )
                     if (plan.entries.isEmpty()) {
                         ShareUiState.Failed(
                             if (plan.photoCount > 0) "This post only has photos. Reel Saver downloads videos."
@@ -117,7 +119,7 @@ class ShareActivity : ComponentActivity() {
                     } else {
                         DownloadQueue.enqueue(this@ShareActivity, plan)
                         val n = plan.entries.size
-                        val what = if (n == 1) "${plan.entries[0].quality} video" else "$n videos"
+                        val what = if (n == 1) "the ${plan.entries[0].quality} video" else "$n videos"
                         ShareUiState.Queued(
                             "Downloading $what from @${plan.username ?: "instagram"}. " +
                                 "You'll get a notification when it's in your gallery."

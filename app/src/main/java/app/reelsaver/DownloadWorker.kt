@@ -80,18 +80,18 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         var finished = false
         try {
             val saved = mutableListOf<Uri>()
+            val qualities = mutableListOf<String>()
             val count = plan.entries.size
             plan.entries.forEachIndexed { i, entry ->
                 val label = if (count > 1) "Video ${i + 1} of $count" else "Video"
                 val out = File(workDir, "out-$i.mp4")
-                produce(plan, entry, workDir, i, out, label)
+                qualities += produce(plan, entry, workDir, i, out, label)
                 report("$label: saving to gallery", null, force = true)
                 saved += GallerySaver.saveVideo(applicationContext, out, fileName(plan, i, count))
                 out.delete()
             }
-            val qualities = plan.entries.joinToString(", ") { it.quality }
-            val message = "Saved ${saved.size} video${if (saved.size == 1) "" else "s"} ($qualities) " +
-                "to Movies/${GallerySaver.FOLDER}"
+            val message = "Saved ${saved.size} video${if (saved.size == 1) "" else "s"} " +
+                "(${qualities.joinToString(", ")}) to Movies/${GallerySaver.FOLDER}"
             Notifications.show(
                 applicationContext, notificationId + 1,
                 Notifications.done(applicationContext, plan.title, message, saved)
@@ -116,7 +116,8 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
     }
 
-    private suspend fun produce(plan: DownloadPlan, e: MediaEntry, dir: File, i: Int, out: File, label: String) {
+    /** Downloads one video into [out]; returns what was saved, e.g. "720×406 VP9". */
+    private suspend fun produce(plan: DownloadPlan, e: MediaEntry, dir: File, i: Int, out: File, label: String): String {
         if (e.videoUrl != null) {
             try {
                 val video = File(dir, "v-$i.mp4")
@@ -127,10 +128,17 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     download(e.audioUrl, audio, plan.userAgent) { p -> report("$label: audio", p) }
                 }
                 report("$label: joining video and audio", null, force = true)
-                Muxer.mux(video, audio, out)
+                val description = try {
+                    Mp4Remuxer.remux(listOfNotNull(video, audio), out).description
+                } catch (ex: Exception) {
+                    // Second try with Android's MediaMuxer (handles H.264/HEVC/AV1, not VP9).
+                    Log.w(TAG, "Mp4Remuxer failed, trying MediaMuxer", ex)
+                    Muxer.mux(video, audio, out)
+                    Mp4Remuxer.probe(out)?.description ?: e.quality
+                }
                 video.delete()
                 audio?.delete()
-                return
+                return description
             } catch (ex: CancellationException) {
                 throw ex
             } catch (ex: Exception) {
@@ -140,6 +148,8 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
         val url = e.progressiveUrl ?: throw IOException("Instagram gave no downloadable video file")
         download(url, out, plan.userAgent) { p -> report("$label: downloading", p) }
+        val info = Mp4Remuxer.probe(out)?.description ?: e.quality
+        return if (e.videoUrl != null) "$info, lower-quality fallback" else info
     }
 
     private suspend fun download(
