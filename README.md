@@ -31,8 +31,10 @@ and Instagram encodes less-watched videos at lower quality.
 
 ## Build
 
-GitHub Actions builds the APK on every push to `main` (see `.github/workflows/build.yml`).
-Download it from the run's **Artifacts** section.
+GitHub Actions builds the APK on every push (see `.github/workflows/build.yml`).
+Pushes to `main` are also published as a **GitHub Release** (`v1.0.<run number>`) with the APK attached:
+on the phone, open the repo's **Releases** page (logged in to GitHub, since the repo is private) and install the latest APK.
+Builds of other branches are only in the run's **Artifacts** section.
 
 The release APK is signed with a key stored in the repo secrets `KEYSTORE_B64` and `KEYSTORE_PASSWORD`.
 Keep that key: Android installs an update over the old app only when it's signed with the same key.

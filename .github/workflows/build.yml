@@ -62,8 +62,12 @@ jobs:
   build:
     needs: remux-test
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # to publish GitHub releases from main
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # full history + tags, for the release notes
 
       - uses: actions/setup-java@v6
         with:
@@ -100,3 +104,30 @@ jobs:
           name: ReelSaver-apk
           path: out/*.apk
           if-no-files-found: error
+
+      # Every push to main becomes a release v1.0.<run number> (same as the app's versionName),
+      # with the APK attached and the commit titles since the previous release as notes.
+      - name: Publish GitHub release (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v1.0.${GITHUB_RUN_NUMBER}"
+          apk="out/ReelSaver-${GITHUB_RUN_NUMBER}.apk"
+          prev=$(git describe --tags --abbrev=0 2>/dev/null || true)
+          range="HEAD"
+          [ -n "$prev" ] && range="$prev..HEAD"
+          {
+            echo "## What's new"
+            git log --no-merges --format='- %s' "$range"
+            echo
+            echo "## Install"
+            echo "On your phone, download **ReelSaver-${GITHUB_RUN_NUMBER}.apk** below and open it."
+            echo "It installs over the previous version and keeps your settings."
+          } > release-notes.md
+          cat release-notes.md
+          gh release create "$tag" "$apk" \
+            --title "Reel Saver ${tag#v}" \
+            --notes-file release-notes.md \
+            --target "$GITHUB_SHA" \
+            --latest
