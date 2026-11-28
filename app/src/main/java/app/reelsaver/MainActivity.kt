@@ -40,13 +40,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     private var loggedIn by mutableStateOf(false)
     private var askEachTime by mutableStateOf(true)
+    private var ytVersion by mutableStateOf<String?>(null)
+    private var ytStatus by mutableStateOf<String?>(null)
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,6 +64,9 @@ class MainActivity : ComponentActivity() {
                 MainScreen(
                     loggedIn = loggedIn,
                     askEachTime = askEachTime,
+                    ytVersion = ytVersion,
+                    ytStatus = ytStatus,
+                    onUpdateYouTube = ::updateYouTube,
                     onAskEachTimeChange = {
                         askEachTime = it
                         Settings.setAskEachTime(this, it)
@@ -77,6 +84,15 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         loggedIn = Session.isLoggedIn()
         askEachTime = Settings.askEachTime(this)
+        ytVersion = YouTubeEngine.version(this)
+    }
+
+    private fun updateYouTube() {
+        ytStatus = UPDATING
+        lifecycleScope.launch {
+            ytStatus = YouTubeEngine.updateNow(this@MainActivity)
+            ytVersion = YouTubeEngine.version(this@MainActivity)
+        }
     }
 
     private fun startDownload(link: String) {
@@ -97,11 +113,16 @@ class MainActivity : ComponentActivity() {
             ?.toString()
 }
 
+private const val UPDATING = "Updating…"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainScreen(
     loggedIn: Boolean,
     askEachTime: Boolean,
+    ytVersion: String?,
+    ytStatus: String?,
+    onUpdateYouTube: () -> Unit,
     onAskEachTimeChange: (Boolean) -> Unit,
     onDownload: (String) -> Unit,
     readClipboard: () -> String?,
@@ -126,11 +147,11 @@ private fun MainScreen(
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Download from Instagram or X", style = MaterialTheme.typography.titleMedium)
+                        Text("Download from Instagram, X or YouTube", style = MaterialTheme.typography.titleMedium)
                         OutlinedTextField(
                             value = link,
                             onValueChange = { link = it },
-                            label = { Text("Instagram or X link") },
+                            label = { Text("Instagram, X or YouTube link") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -148,8 +169,8 @@ private fun MainScreen(
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Fastest way", style = MaterialTheme.typography.titleMedium)
-                        Text("1. Open the reel, video or photo post in Instagram or X.")
-                        Text("2. Instagram: tap Share (the paper plane), then Share to… or More. X: tap Share, then Share via….")
+                        Text("1. Open the reel, video or post in Instagram, X or YouTube.")
+                        Text("2. Instagram: tap Share (the paper plane), then Share to… or More. X: tap Share, then Share via…. YouTube: tap Share.")
                         Text("3. Pick Reel Saver, then the format and quality. Videos go to Movies/${GallerySaver.FOLDER}, " +
                             "photos to Pictures/${GallerySaver.FOLDER}, audio to Music/${GallerySaver.FOLDER}.")
                     }
@@ -184,6 +205,22 @@ private fun MainScreen(
                         } else {
                             Text("Not logged in. Public posts download without an account. If Instagram blocks a download, log in here once.")
                             Button(onClick = onLogin) { Text("Log in (optional)") }
+                        }
+                    }
+                }
+            }
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("YouTube engine", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "yt-dlp ${ytVersion ?: "(updates itself on your first YouTube link)"}. " +
+                                "It checks for a new version once a day. If a YouTube download fails, update it here.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (ytStatus != null) Text(ytStatus, style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = onUpdateYouTube, enabled = ytStatus != UPDATING) {
+                            Text("Update YouTube engine")
                         }
                     }
                 }

@@ -6,12 +6,14 @@ import android.content.Context
 sealed interface PostLink {
     data class Instagram(val target: InstagramLinks.Target) : PostLink
     data class X(val target: XLinks.Target) : PostLink
+    data class YouTube(val target: YouTubeLinks.Target) : PostLink
 }
 
 object Links {
     fun parse(text: String): PostLink? =
         InstagramLinks.parse(text)?.let { PostLink.Instagram(it) }
             ?: XLinks.parse(text)?.let { PostLink.X(it) }
+            ?: YouTubeLinks.parse(text)?.let { PostLink.YouTube(it) }
 }
 
 object Settings {

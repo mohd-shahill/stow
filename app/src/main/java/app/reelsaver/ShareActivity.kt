@@ -55,7 +55,7 @@ private sealed interface ShareUiState {
     data class Failed(val message: String) : ShareUiState
 }
 
-/** Opens from Android's share sheet: Instagram or X → Share → Reel Saver. */
+/** Opens from Android's share sheet: Instagram, X or YouTube → Share → Reel Saver. */
 class ShareActivity : ComponentActivity() {
 
     private var state by mutableStateOf<ShareUiState>(ShareUiState.Working("Getting the post…"))
@@ -102,7 +102,7 @@ class ShareActivity : ComponentActivity() {
         }
 
         if (link == null) {
-            state = ShareUiState.Failed("That doesn't look like a link to an Instagram or X post.")
+            state = ShareUiState.Failed("That doesn't look like a link to an Instagram, X or YouTube post.")
         } else {
             start()
         }
@@ -124,6 +124,15 @@ class ShareActivity : ComponentActivity() {
                 is PostLink.X -> when (val r = XExtractor.fetch(l.target, userAgent)) {
                     is XExtractor.Result.Success -> onPost(r.post)
                     is XExtractor.Result.Failure -> ShareUiState.Failed(r.message)
+                }
+                is PostLink.YouTube -> {
+                    val r = YouTubeEngine.fetch(this@ShareActivity, l.target) { status ->
+                        state = ShareUiState.Working(status)
+                    }
+                    when (r) {
+                        is YouTubeEngine.Result.Success -> onPost(r.post)
+                        is YouTubeEngine.Result.Failure -> ShareUiState.Failed(r.message)
+                    }
                 }
             }
         }

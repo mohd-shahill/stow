@@ -20,6 +20,19 @@ android {
         targetSdk = 35
         versionCode = buildNumber
         versionName = "1.0.$buildNumber"
+
+        // yt-dlp's Python and ffmpeg are native programs; ship only the 64-bit ARM ones (every recent phone)
+        // to keep the APK size down.
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // youtubedl-android runs libpython.so / libffmpeg.so as programs, so they must be extracted on install.
+            useLegacyPackaging = true
+        }
     }
 
     signingConfigs {
@@ -89,6 +102,10 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.5")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    // YouTube: yt-dlp on the phone (Python 3.12, ffmpeg 7.1, QuickJS), github.com/yausername/youtubedl-android
+    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
+    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814") // real org.json for JVM tests (Android's is a stub there)

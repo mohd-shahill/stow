@@ -14,7 +14,11 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -88,7 +92,32 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     else -> "Video"
                 }
                 val label = if (count > 1) "$kind ${i + 1} of $count" else kind
-                if (entry.audioOnly) {
+                if (entry.ytFormat != null) {
+                    val file = produceYouTube(entry, workDir, i, label)
+                    report("$label: saving", null, force = true)
+                    val ext = file.extension.lowercase().ifBlank { "mp4" }
+                    if (entry.audioOnly) {
+                        if (ext == "m4a" || ext == "mp4") {
+                            // Normal M4A (YouTube's audio file is a fragmented MP4)
+                            val out = File(workDir, "audio-$i.m4a")
+                            val src = if (runCatching { Mp4Remuxer.remux(listOf(file), out, audioOnly = true) }.isSuccess) out else file
+                            saved += GallerySaver.saveAudio(applicationContext, src, fileName(plan, i, count, "m4a"))
+                        } else {
+                            // No AAC track on offer: keep YouTube's original (Opus in WebM)
+                            saved += GallerySaver.saveAudio(applicationContext, file, fileName(plan, i, count, ext), "audio/webm")
+                        }
+                        qualities += entry.quality
+                    } else {
+                        val mime = when (ext) {
+                            "mp4" -> "video/mp4"
+                            "webm" -> "video/webm"
+                            else -> "video/x-matroska"
+                        }
+                        qualities += Mp4Remuxer.probe(file)?.description ?: entry.quality
+                        saved += GallerySaver.saveVideo(applicationContext, file, fileName(plan, i, count, ext), mime)
+                    }
+                    file.delete()
+                } else if (entry.audioOnly) {
                     val out = File(workDir, "audio-$i.m4a")
                     qualities += produceAudio(plan, entry, workDir, i, out, label)
                     report("$label: saving to Music", null, force = true)
@@ -174,6 +203,25 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         download(url, out, plan.userAgent) { p -> report("$label: downloading", p) }
         val info = Mp4Remuxer.probe(out)?.description ?: e.quality
         return if (e.videoUrl != null) "$info, lower-quality fallback" else info
+    }
+
+    /** YouTube: yt-dlp downloads from the saved answer, merging the video with the AAC sound (ffmpeg, no re-encoding). */
+    private suspend fun produceYouTube(e: MediaEntry, dir: File, i: Int, label: String): File = coroutineScope {
+        report("$label: starting YouTube download", null, force = true)
+        YouTubeEngine.ensureReady(applicationContext)
+        val processId = "yt-$id-$i"
+        val progress = MutableStateFlow<Float?>(null)
+        val ticker = launch { progress.collect { p -> report("$label: downloading", p?.toInt()) } }
+        try {
+            runInterruptible(Dispatchers.IO) {
+                YouTubeEngine.download(applicationContext, e.ytInfoPath!!, e.ytFormat!!, dir, processId) { progress.value = it }
+            }
+        } catch (ex: CancellationException) {
+            YouTubeEngine.cancel(processId)
+            throw ex
+        } finally {
+            ticker.cancel()
+        }
     }
 
     /** Saves only the sound, as M4A, exactly as Instagram/X stored it (AAC, no conversion). */

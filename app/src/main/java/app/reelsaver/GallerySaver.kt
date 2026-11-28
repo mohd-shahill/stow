@@ -20,13 +20,13 @@ object GallerySaver {
 
     data class ImageType(val mime: String, val extension: String)
 
-    fun saveVideo(context: Context, file: File, displayName: String): Saved =
+    fun saveVideo(context: Context, file: File, displayName: String, mime: String = "video/mp4"): Saved =
         Saved(
             insert(
-                context, file, displayName, "video/mp4", "${Environment.DIRECTORY_MOVIES}/$FOLDER",
+                context, file, displayName, mime, "${Environment.DIRECTORY_MOVIES}/$FOLDER",
                 MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
             ),
-            "video/mp4",
+            mime,
         )
 
     fun saveImage(context: Context, file: File, displayName: String, type: ImageType): Saved =
@@ -39,13 +39,13 @@ object GallerySaver {
         )
 
     /** M4A (AAC) into Music/Reel Saver, where music apps find it. */
-    fun saveAudio(context: Context, file: File, displayName: String): Saved =
+    fun saveAudio(context: Context, file: File, displayName: String, mime: String = "audio/mp4"): Saved =
         Saved(
             insert(
-                context, file, displayName, "audio/mp4", "${Environment.DIRECTORY_MUSIC}/$FOLDER",
+                context, file, displayName, mime, "${Environment.DIRECTORY_MUSIC}/$FOLDER",
                 MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
             ),
-            "audio/mp4",
+            mime,
         )
 
     /** Reads the file's first bytes, since Instagram's URLs all end in .jpg whatever the format. */

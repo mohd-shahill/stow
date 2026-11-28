@@ -1,12 +1,12 @@
 # Reel Saver
 
-A personal Android app that saves Instagram and X (Twitter) videos, reels and photos, in the best
-quality they have or in a quality you pick, or just the sound as M4A.
+A personal Android app that saves Instagram, X (Twitter) and YouTube videos, reels and photos, in the best
+quality they have or in a quality you pick, or just the sound as M4A. Built for 64-bit ARM phones (arm64-v8a).
 
 ## How to use
 
 1. Open a reel, video or photo post. Instagram: tap **Share** (paper plane), then **Share to…** / **More**.
-   X: tap **Share**, then **Share via…**.
+   X: tap **Share**, then **Share via…**. YouTube: tap **Share**.
 2. Pick **Reel Saver**. After "Getting the post…" the card asks:
    - **Format:** Video (MP4) or Audio only (M4A, the original sound, not converted)
    - **Quality:** every resolution on offer, with bitrate and approximate size; the best is preselected.
@@ -19,6 +19,8 @@ You can also paste a link on the app's main screen.
 Login is optional. Public posts work logged out. If Instagram blocks a download, or the account is private,
 the app offers a one-time login. The login cookie stays in the app on the phone.
 X needs no login; sensitive or age-restricted X posts (which X only shows to logged-in users) aren't supported.
+YouTube needs no login either; private, members-only and age-restricted videos aren't supported, and live
+streams can be saved once they've ended.
 
 ## How it works
 
@@ -30,6 +32,13 @@ X needs no login; sensitive or age-restricted X posts (which X only shows to log
 - **X:** `XExtractor.kt` reads the post from X's syndication endpoint (the one that powers embedded tweets, also
   yt-dlp's fallback). Each video comes as several single MP4 files; the biggest is the best (X's HLS stream never
   goes higher). Photos use `?name=orig`, the original upload.
+- **YouTube:** [yt-dlp](https://github.com/yt-dlp/yt-dlp) runs on the phone through
+  [youtubedl-android](https://github.com/yausername/youtubedl-android) (Python 3.12, ffmpeg 7.1 and QuickJS for YouTube's
+  JavaScript challenges). The bundled yt-dlp is replaced by the latest release on the first YouTube link and then checked
+  once a day; the main screen has an **Update YouTube engine** button. The app asks yt-dlp for every format once (`-J`),
+  offers one quality per resolution (VP9 preferred, then H.264, then AV1, skipping codecs the phone can't play), saves
+  that answer and downloads from it (`--load-info-json`), so YouTube is only asked once. Video + AAC sound are merged into
+  MP4 by ffmpeg without re-encoding. See `YouTube.kt`. The first YouTube link takes longest (unpacking + update).
 - **Audio only:** the sound track copied into an `.m4a` file (`Mp4Remuxer` with `audioOnly`), so it's exactly the
   AAC that Instagram/X stored. For X it's taken out of the best MP4.
 - **Photos:** the full-size original. Logged out, Instagram gives each photo several URLs with no sizes listed;
@@ -63,6 +72,7 @@ Local build (needs JDK 17 and the Android SDK): open the folder in Android Studi
 | `DownloadWorker.kt` | Background download with notification (WorkManager) |
 | `Muxer.kt` | Joins video + audio into one MP4 |
 | `XExtractor.kt` | X links, syndication fetch, X's qualities and photos |
+| `YouTube.kt` | YouTube links, the yt-dlp engine (setup, updates, download) and YouTube's quality list |
 | `PhotoPicker.kt` | Picks the full-size photo |
 | `Mp4Remuxer.kt` | Joins DASH video + audio into one MP4, or saves the audio as M4A (any codec, no re-encoding) |
 | `GallerySaver.kt` | Saves to Movies, Pictures and Music / Reel Saver |

@@ -16,6 +16,7 @@ data class VideoChoice(
     val height: Int,
     val bitrate: Long, // bits per second, video + audio; 0 if unknown
     val codec: String, // "H.264", "VP9", or "" if unknown
+    val formatSpec: String? = null, // YouTube: yt-dlp -f value
 ) {
     val shortSide: Int get() = minOf(width, height)
     val resolution: String get() = if (width > 0 && height > 0) "${width}×${height}" else "standard"
@@ -44,11 +45,12 @@ data class PostItem(
     val durationSec: Double = 0.0,
     val hasAudio: Boolean = true,
     val audioBitrate: Long = 0,
+    val infoJsonPath: String? = null, // YouTube: saved yt-dlp -J answer
 ) {
     val isPhoto: Boolean get() = photoUrl != null
 }
 
-/** Everything downloadable in one Instagram or X post, before the user picks format and quality. */
+/** Everything downloadable in one Instagram/X post or YouTube video, before the user picks format and quality. */
 data class Post(val id: String, val username: String?, val items: List<PostItem>, val skipped: Int) {
     val photos: Int get() = items.count { it.isPhoto }
     val videos: Int get() = items.size - photos
@@ -81,6 +83,14 @@ data class Post(val id: String, val username: String?, val items: List<PostItem>
 
     private fun audioEntry(item: PostItem): MediaEntry? {
         if (!item.hasAudio) return null
+        if (item.infoJsonPath != null) {
+            val kbps = if (item.audioBitrate > 0) " ${item.audioBitrate / 1000} kbps" else ""
+            return MediaEntry(
+                videoUrl = null, audioUrl = null, progressiveUrl = null,
+                quality = "AAC$kbps audio", codec = "aac", audioOnly = true,
+                ytInfoPath = item.infoJsonPath, ytFormat = YouTubePlanner.AUDIO_FORMAT,
+            )
+        }
         val dashAudio = item.choices.firstNotNullOfOrNull { it.audioUrl }
         // Best single file: the audio is taken out of it when there's no separate audio track.
         val file = item.choices.firstNotNullOfOrNull { it.fileUrl } ?: item.fallbackUrl
@@ -95,6 +105,13 @@ data class Post(val id: String, val username: String?, val items: List<PostItem>
     private fun videoEntry(item: PostItem, picked: VideoChoice?): MediaEntry? {
         val choice = pick(item, picked)
             ?: return item.fallbackUrl?.let { MediaEntry(null, null, it, "standard", "mp4") }
+        if (choice.formatSpec != null) {
+            return MediaEntry(
+                videoUrl = null, audioUrl = null, progressiveUrl = null,
+                quality = choice.name, codec = choice.codec,
+                ytInfoPath = item.infoJsonPath, ytFormat = choice.formatSpec,
+            )
+        }
         return MediaEntry(
             videoUrl = choice.videoUrl,
             audioUrl = choice.audioUrl,
@@ -136,6 +153,8 @@ data class MediaEntry(
     val codec: String,
     val imageUrl: String? = null,
     val audioOnly: Boolean = false,
+    val ytInfoPath: String? = null, // YouTube: downloaded by yt-dlp from this saved answer
+    val ytFormat: String? = null,
 ) {
     val isPhoto: Boolean get() = imageUrl != null && videoUrl == null && progressiveUrl == null
 }
@@ -172,6 +191,8 @@ data class DownloadPlan(
                     put("codec", e.codec)
                     put("imageUrl", e.imageUrl ?: JSONObject.NULL)
                     put("audioOnly", e.audioOnly)
+                    put("ytInfoPath", e.ytInfoPath ?: JSONObject.NULL)
+                    put("ytFormat", e.ytFormat ?: JSONObject.NULL)
                 })
             }
         })
@@ -190,6 +211,8 @@ data class DownloadPlan(
                     codec = e.str("codec") ?: "",
                     imageUrl = e.str("imageUrl"),
                     audioOnly = e.optBoolean("audioOnly"),
+                    ytInfoPath = e.str("ytInfoPath"),
+                    ytFormat = e.str("ytFormat"),
                 )
             }
             return DownloadPlan(
