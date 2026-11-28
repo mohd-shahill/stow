@@ -29,5 +29,22 @@ cp "$OUT/audio.tmp.mp4" "$OUT/h264_bframes_aac/audio.mp4"
 mkdir -p "$OUT/vp9_only"
 cp "$OUT/vp9_aac/video.mp4" "$OUT/vp9_only/video.mp4"
 
+# 4. A normal (non-fragmented) MP4 with video + sound in one file, like X's videos
+#    and Instagram's single-file fallback. moov at the end, B-frames, AAC.
+mkdir -p "$OUT/progressive_h264_aac"
+ffmpeg -v error -y "${SRC[@]}" -f lavfi -i "sine=frequency=330:sample_rate=44100:duration=8" \
+  -c:v libx264 -preset veryfast -bf 2 -g 60 -pix_fmt yuv420p -c:a aac -b:a 128k -shortest \
+  -f mp4 "$OUT/progressive_h264_aac/video.mp4"
+
+# 5. Audio only (M4A) from a DASH audio track. The "audio-only" file marks the mode.
+mkdir -p "$OUT/audio_only_dash"
+cp "$OUT/audio.tmp.mp4" "$OUT/audio_only_dash/audio.mp4"
+touch "$OUT/audio_only_dash/audio-only"
+
+# 6. Audio only (M4A) taken out of a normal MP4 (how X audio is saved)
+mkdir -p "$OUT/audio_only_from_mp4"
+cp "$OUT/progressive_h264_aac/video.mp4" "$OUT/audio_only_from_mp4/video.mp4"
+touch "$OUT/audio_only_from_mp4/audio-only"
+
 rm "$OUT/audio.tmp.mp4"
 ls -la "$OUT"/*

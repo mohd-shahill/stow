@@ -48,6 +48,8 @@ jobs:
           curl -fsS -A "$UA" -e https://www.instagram.com/ -o "$dir/video.mp4" "$VIDEO_URL" || { rm -rf "$dir"; exit 1; }
           if [ -n "$AUDIO_URL" ]; then
             curl -fsS -A "$UA" -e https://www.instagram.com/ -o "$dir/audio.mp4" "$AUDIO_URL" || { rm -rf "$dir"; exit 1; }
+            # Same real audio track, saved as audio only (M4A)
+            mkdir -p "$dir-audio" && cp "$dir/audio.mp4" "$dir-audio/audio.mp4" && touch "$dir-audio/audio-only"
           fi
           ls -la "$dir"
 

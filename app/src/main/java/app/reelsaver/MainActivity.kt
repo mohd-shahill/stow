@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -35,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -44,6 +46,7 @@ import androidx.work.WorkManager
 class MainActivity : ComponentActivity() {
 
     private var loggedIn by mutableStateOf(false)
+    private var askEachTime by mutableStateOf(true)
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,6 +59,11 @@ class MainActivity : ComponentActivity() {
             AppTheme {
                 MainScreen(
                     loggedIn = loggedIn,
+                    askEachTime = askEachTime,
+                    onAskEachTimeChange = {
+                        askEachTime = it
+                        Settings.setAskEachTime(this, it)
+                    },
                     onDownload = ::startDownload,
                     readClipboard = ::clipboardText,
                     onLogin = { startActivity(Intent(this, LoginActivity::class.java)) },
@@ -68,6 +76,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         loggedIn = Session.isLoggedIn()
+        askEachTime = Settings.askEachTime(this)
     }
 
     private fun startDownload(link: String) {
@@ -92,6 +101,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MainScreen(
     loggedIn: Boolean,
+    askEachTime: Boolean,
+    onAskEachTimeChange: (Boolean) -> Unit,
     onDownload: (String) -> Unit,
     readClipboard: () -> String?,
     onLogin: () -> Unit,
@@ -115,11 +126,11 @@ private fun MainScreen(
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Download a reel, video or photo", style = MaterialTheme.typography.titleMedium)
+                        Text("Download from Instagram or X", style = MaterialTheme.typography.titleMedium)
                         OutlinedTextField(
                             value = link,
                             onValueChange = { link = it },
-                            label = { Text("Instagram link") },
+                            label = { Text("Instagram or X link") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -127,7 +138,7 @@ private fun MainScreen(
                             OutlinedButton(onClick = { readClipboard()?.let { link = it.trim() } }) { Text("Paste") }
                             Button(
                                 onClick = { onDownload(link) },
-                                enabled = InstagramLinks.parse(link) != null,
+                                enabled = Links.parse(link) != null,
                             ) { Text("Download") }
                         }
                     }
@@ -137,10 +148,29 @@ private fun MainScreen(
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Fastest way", style = MaterialTheme.typography.titleMedium)
-                        Text("1. In Instagram, open the reel, video or photo post.")
-                        Text("2. Tap Share (the paper plane), then Share to… or More.")
-                        Text("3. Pick Reel Saver. Everything in the post is saved in the best quality Instagram has: " +
-                            "videos to Movies/${GallerySaver.FOLDER}, photos to Pictures/${GallerySaver.FOLDER}.")
+                        Text("1. Open the reel, video or photo post in Instagram or X.")
+                        Text("2. Instagram: tap Share (the paper plane), then Share to… or More. X: tap Share, then Share via….")
+                        Text("3. Pick Reel Saver, then the format and quality. Videos go to Movies/${GallerySaver.FOLDER}, " +
+                            "photos to Pictures/${GallerySaver.FOLDER}, audio to Music/${GallerySaver.FOLDER}.")
+                    }
+                }
+            }
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Ask for format and quality", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                if (askEachTime) "On: choose MP4 or M4A and the resolution each time."
+                                else "Off: always saves the best-quality video, no questions.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Switch(checked = askEachTime, onCheckedChange = onAskEachTimeChange)
                     }
                 }
             }

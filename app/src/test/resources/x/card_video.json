@@ -1,0 +1,16 @@
+{
+ "__typename": "Tweet",
+ "id_str": "1349794411333394432",
+ "user": {
+  "screen_name": "BrooklynNets"
+ },
+ "card": {
+  "name": "unified_card",
+  "binding_values": {
+   "unified_card": {
+    "type": "STRING",
+    "string_value": "{\"media_entities\":{\"13_1349774757969989634\":{\"type\":\"video\",\"media_url_https\":\"https://pbs.twimg.com/amplify_video_thumb/1349774757969989634/img/b7B-_gc0mOUD6swn.jpg\",\"original_info\":{\"width\":1280,\"height\":720},\"video_info\":{\"duration_millis\":324484,\"variants\":[{\"bitrate\":288000,\"content_type\":\"video/mp4\",\"url\":\"https://video.twimg.com/amplify_video/1349774757969989634/vid/480x270/MREU_bAJlRR37g_U.mp4?tag=14\"},{\"bitrate\":832000,\"content_type\":\"video/mp4\",\"url\":\"https://video.twimg.com/amplify_video/1349774757969989634/vid/640x360/G4Ll8LaEww6LP6zh.mp4?tag=14\"},{\"content_type\":\"application/x-mpegURL\",\"url\":\"https://video.twimg.com/amplify_video/1349774757969989634/pl/DAbSHzR7NifE-l3O.m3u8?tag=14\"},{\"bitrate\":2176000,\"content_type\":\"video/mp4\",\"url\":\"https://video.twimg.com/amplify_video/1349774757969989634/vid/1280x720/AV7bMKd5YgI9is_d.mp4?tag=14\"}]}}}}"
+   }
+  }
+ }
+}

@@ -20,21 +20,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
@@ -43,16 +49,17 @@ import kotlinx.coroutines.launch
 
 private sealed interface ShareUiState {
     data class Working(val message: String) : ShareUiState
+    data class Choosing(val post: Post) : ShareUiState
     data class Queued(val message: String) : ShareUiState
     data class NeedsLogin(val message: String) : ShareUiState
     data class Failed(val message: String) : ShareUiState
 }
 
-/** Opens from Android's share sheet: Instagram → Share → Reel Saver. */
+/** Opens from Android's share sheet: Instagram or X → Share → Reel Saver. */
 class ShareActivity : ComponentActivity() {
 
     private var state by mutableStateOf<ShareUiState>(ShareUiState.Working("Getting the post…"))
-    private var target: InstagramLinks.Target? = null
+    private var link: PostLink? = null
     private var job: Job? = null
     private lateinit var webHost: FrameLayout
 
@@ -65,9 +72,9 @@ class ShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val text = intent?.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-        target = InstagramLinks.parse(text)
+        link = Links.parse(text)
 
-        // The hidden WebView lives in this 1x1 px frame while it reads the post.
+        // The hidden WebView (Instagram only) lives in this 1x1 px frame while it reads the post.
         webHost = FrameLayout(this)
         val composeView = ComposeView(this).apply {
             setContent {
@@ -77,6 +84,7 @@ class ShareActivity : ComponentActivity() {
                         onClose = { finish() },
                         onLogin = { loginLauncher.launch(Intent(this@ShareActivity, LoginActivity::class.java)) },
                         onRetry = { start() },
+                        onDownload = { post, format, picked -> queue(post, format, picked) },
                     )
                 }
             }
@@ -93,47 +101,63 @@ class ShareActivity : ComponentActivity() {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
-        if (target == null) {
-            state = ShareUiState.Failed("That doesn't look like a link to an Instagram post or reel.")
+        if (link == null) {
+            state = ShareUiState.Failed("That doesn't look like a link to an Instagram or X post.")
         } else {
             start()
         }
     }
 
     private fun start() {
-        val t = target ?: return
+        val l = link ?: return
         job?.cancel()
         state = ShareUiState.Working("Getting the post…")
         job = lifecycleScope.launch {
-            val result = InstagramExtractor(this@ShareActivity, webHost).extract(t)
-            state = when (result) {
-                is InstagramExtractor.Result.Success -> {
-                    val plan = MediaPlanner.plan(
-                        result.item, result.shortcode, WebViewSetup.userAgent(this@ShareActivity), Codecs::canDecode
-                    )
-                    if (plan.entries.isEmpty()) {
-                        ShareUiState.Failed("Instagram didn't include a photo or video in this post.")
-                    } else {
-                        DownloadQueue.enqueue(this@ShareActivity, plan)
-                        val only = plan.entries.singleOrNull()
-                        val what = when {
-                            only == null -> plan.summary // "3 photos and 2 videos"
-                            only.isPhoto -> "the ${only.quality}" // "the 3072×4096 photo"
-                            else -> "the ${only.quality} video" // "the 720×406 VP9 video"
-                        }
-                        ShareUiState.Queued(
-                            "Downloading $what from @${plan.username ?: "instagram"}. " +
-                                "You'll get a notification when it's in your gallery."
-                        )
-                    }
+            val userAgent = WebViewSetup.userAgent(this@ShareActivity)
+            state = when (l) {
+                is PostLink.Instagram -> when (val r = InstagramExtractor(this@ShareActivity, webHost).extract(l.target)) {
+                    is InstagramExtractor.Result.Success ->
+                        onPost(InstagramPlanner.post(r.item, r.shortcode, Codecs::canDecode))
+                    is InstagramExtractor.Result.LoginRequired -> ShareUiState.NeedsLogin(r.message)
+                    is InstagramExtractor.Result.Failure -> ShareUiState.Failed(r.message)
                 }
-                is InstagramExtractor.Result.LoginRequired -> ShareUiState.NeedsLogin(result.message)
-                is InstagramExtractor.Result.Failure -> ShareUiState.Failed(result.message)
+                is PostLink.X -> when (val r = XExtractor.fetch(l.target, userAgent)) {
+                    is XExtractor.Result.Success -> onPost(r.post)
+                    is XExtractor.Result.Failure -> ShareUiState.Failed(r.message)
+                }
             }
-            if (state is ShareUiState.Queued) {
-                delay(1800)
-                finish()
-            }
+        }
+    }
+
+    /** Ask for format and quality when there's a video and the setting is on; otherwise download the best. */
+    private fun onPost(post: Post): ShareUiState {
+        if (post.items.isEmpty()) return ShareUiState.Failed("There's no photo or video in this post.")
+        if (post.videos > 0 && Settings.askEachTime(this)) return ShareUiState.Choosing(post)
+        queue(post, Format.VIDEO, null)
+        return state
+    }
+
+    private fun queue(post: Post, format: Format, picked: VideoChoice?) {
+        val plan = post.resolve(format, picked, WebViewSetup.userAgent(this))
+        if (plan.entries.isEmpty()) {
+            state = ShareUiState.Failed("Nothing to save in this format: the videos in this post have no sound.")
+            return
+        }
+        DownloadQueue.enqueue(this, plan)
+        val only = plan.entries.singleOrNull()
+        val what = when {
+            only == null -> plan.summary // "3 photos and 2 videos"
+            only.isPhoto -> "the ${only.quality}" // "the 3072×4096 photo"
+            only.audioOnly -> "the sound (${only.quality})" // "the sound (AAC 128 kbps audio)"
+            else -> "the ${only.quality} video" // "the 720×406 VP9 video"
+        }
+        state = ShareUiState.Queued(
+            "Downloading $what from @${plan.username ?: "unknown"}. " +
+                "You'll get a notification when it's saved."
+        )
+        lifecycleScope.launch {
+            delay(1800)
+            finish()
         }
     }
 }
@@ -144,6 +168,7 @@ private fun ShareCard(
     onClose: () -> Unit,
     onLogin: () -> Unit,
     onRetry: () -> Unit,
+    onDownload: (Post, Format, VideoChoice?) -> Unit,
 ) {
     Box(
         Modifier
@@ -152,7 +177,7 @@ private fun ShareCard(
             .padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Card(Modifier.fillMaxWidth().widthIn(max = 420.dp)) {
+        Card(Modifier.fillMaxWidth().widthIn(max = 440.dp)) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("Reel Saver", style = MaterialTheme.typography.titleLarge)
                 when (state) {
@@ -163,6 +188,12 @@ private fun ShareCard(
                         CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
                         Text(state.message)
                     }
+
+                    is ShareUiState.Choosing -> Chooser(
+                        post = state.post,
+                        onCancel = onClose,
+                        onDownload = { format, picked -> onDownload(state.post, format, picked) },
+                    )
 
                     is ShareUiState.Queued -> Text(state.message)
 
@@ -191,5 +222,74 @@ private fun ShareCard(
                 }
             }
         }
+    }
+}
+
+/** Format (MP4 / M4A) and quality, best preselected. */
+@Composable
+private fun Chooser(post: Post, onCancel: () -> Unit, onDownload: (Format, VideoChoice?) -> Unit) {
+    var format by remember { mutableStateOf(Format.VIDEO) }
+    var pickedIndex by remember { mutableIntStateOf(0) }
+    val video = post.firstVideo
+    val choices = video?.choices.orEmpty()
+
+    Text(
+        "@${post.username ?: "unknown"} · ${post.summary}",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+
+    Column(Modifier.selectableGroup()) {
+        Text("Format", style = MaterialTheme.typography.titleSmall)
+        Option("Video (MP4)", selected = format == Format.VIDEO) { format = Format.VIDEO }
+        Option("Audio only (M4A)", selected = format == Format.AUDIO, enabled = post.hasAudio) { format = Format.AUDIO }
+    }
+
+    if (format == Format.VIDEO && choices.isNotEmpty()) {
+        Column(Modifier.selectableGroup()) {
+            Text("Quality", style = MaterialTheme.typography.titleSmall)
+            Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                choices.forEachIndexed { i, c ->
+                    val text = c.label(video?.durationSec ?: 0.0) + if (i == 0) "  (best)" else ""
+                    Option(text, selected = pickedIndex == i) { pickedIndex = i }
+                }
+            }
+        }
+        if (post.videos > 1) {
+            Text("Other videos in this post get the closest quality.", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    if (format == Format.AUDIO) {
+        Text(
+            "Saves the original sound without converting it, to Music/${GallerySaver.FOLDER}." +
+                if (post.photos > 0) " Photos are skipped." else "",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = onCancel) { Text("Cancel") }
+        Button(onClick = {
+            val picked = if (format == Format.VIDEO && pickedIndex > 0) choices.getOrNull(pickedIndex) else null
+            onDownload(format, picked)
+        }) { Text("Download") }
+    }
+}
+
+@Composable
+private fun Option(text: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
+        Text(
+            text,
+            modifier = Modifier.padding(start = 8.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (enabled) Color.Unspecified else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+        )
     }
 }

@@ -82,9 +82,19 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             val qualities = mutableListOf<String>()
             val count = plan.entries.size
             plan.entries.forEachIndexed { i, entry ->
-                val kind = if (entry.isPhoto) "Photo" else "Video"
+                val kind = when {
+                    entry.isPhoto -> "Photo"
+                    entry.audioOnly -> "Audio"
+                    else -> "Video"
+                }
                 val label = if (count > 1) "$kind ${i + 1} of $count" else kind
-                if (entry.isPhoto) {
+                if (entry.audioOnly) {
+                    val out = File(workDir, "audio-$i.m4a")
+                    qualities += produceAudio(plan, entry, workDir, i, out, label)
+                    report("$label: saving to Music", null, force = true)
+                    saved += GallerySaver.saveAudio(applicationContext, out, fileName(plan, i, count, "m4a"))
+                    out.delete()
+                } else if (entry.isPhoto) {
                     val img = File(workDir, "img-$i")
                     download(entry.imageUrl!!, img, plan.userAgent) { p -> report("$label: downloading", p) }
                     val type = GallerySaver.imageType(img)
@@ -103,6 +113,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             val where = listOfNotNull(
                 "Pictures/${GallerySaver.FOLDER}".takeIf { plan.photos > 0 },
                 "Movies/${GallerySaver.FOLDER}".takeIf { plan.videos > 0 },
+                "Music/${GallerySaver.FOLDER}".takeIf { plan.audios > 0 },
             ).joinToString(" and ")
             val message = "Saved ${plan.summary} (${qualities.joinToString(", ")}) to $where"
             Notifications.show(
@@ -159,10 +170,35 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 Log.w(TAG, "Best-quality tracks failed, falling back to the single MP4", ex)
             }
         }
-        val url = e.progressiveUrl ?: throw IOException("Instagram gave no downloadable video file")
+        val url = e.progressiveUrl ?: throw IOException("No downloadable video file in this post")
         download(url, out, plan.userAgent) { p -> report("$label: downloading", p) }
         val info = Mp4Remuxer.probe(out)?.description ?: e.quality
         return if (e.videoUrl != null) "$info, lower-quality fallback" else info
+    }
+
+    /** Saves only the sound, as M4A, exactly as Instagram/X stored it (AAC, no conversion). */
+    private suspend fun produceAudio(plan: DownloadPlan, e: MediaEntry, dir: File, i: Int, out: File, label: String): String {
+        if (e.audioUrl != null) {
+            try {
+                val track = File(dir, "a-$i.mp4")
+                download(e.audioUrl, track, plan.userAgent) { p -> report("$label: downloading", p) }
+                Mp4Remuxer.remux(listOf(track), out, audioOnly = true)
+                track.delete()
+                return e.quality
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                if (e.progressiveUrl == null) throw ex
+                Log.w(TAG, "Audio track failed, taking the audio out of the single MP4", ex)
+            }
+        }
+        val url = e.progressiveUrl ?: throw IOException("No sound to download in this post")
+        val source = File(dir, "src-$i.mp4")
+        download(url, source, plan.userAgent) { p -> report("$label: downloading", p) }
+        report("$label: taking out the sound", null, force = true)
+        Mp4Remuxer.remux(listOf(source), out, audioOnly = true)
+        source.delete()
+        return e.quality
     }
 
     private suspend fun download(
@@ -176,12 +212,12 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             readTimeout = 30_000
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", userAgent)
-            setRequestProperty("Referer", "https://www.instagram.com/")
+            setRequestProperty("Referer", if ("twimg.com" in url) "https://x.com/" else "https://www.instagram.com/")
             setRequestProperty("Accept", "*/*")
         }
         try {
             val code = conn.responseCode
-            if (code !in 200..299) throw IOException("Instagram's video server answered HTTP $code")
+            if (code !in 200..299) throw IOException("The media server answered HTTP $code")
             val total = conn.contentLengthLong
             var done = 0L
             conn.inputStream.use { input ->

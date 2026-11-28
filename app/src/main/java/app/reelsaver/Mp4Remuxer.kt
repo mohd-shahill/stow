@@ -29,10 +29,14 @@ object Mp4Remuxer {
         val durationSec: Double,
     ) {
         val description: String
-            get() = buildString {
-                if (width > 0 && height > 0) append("${width}×${height} ")
-                append(codecName(videoCodec))
-            }.trim()
+            get() = if (videoCodec == null) {
+                "${codecName(audioCodec)} audio".trim()
+            } else {
+                buildString {
+                    if (width > 0 && height > 0) append("${width}×${height} ")
+                    append(codecName(videoCodec))
+                }.trim()
+            }
     }
 
     fun codecName(fourcc: String?): String = when (fourcc) {
@@ -49,21 +53,27 @@ object Mp4Remuxer {
     private const val MOVIE_TIMESCALE = 1000L
     private const val U32_MAX = 0xFFFFFFFFL
 
-    /** Joins the tracks of [inputs] (fragmented MP4 files) into [out]. */
-    fun remux(inputs: List<File>, out: File): Info {
+    /**
+     * Joins the tracks of [inputs] (fragmented DASH files or normal MP4s) into [out]:
+     * the first video track and the first audio track. With [audioOnly], just the audio
+     * track, written as an M4A file (the sound exactly as it was, no conversion).
+     */
+    fun remux(inputs: List<File>, out: File, audioOnly: Boolean = false): Info {
         require(inputs.isNotEmpty()) { "No input files" }
-        val tracks = inputs.flatMap { readFragmentedTracks(it) }
-            .sortedBy { if (it.handler == "vide") 0 else 1 }
-        if (tracks.none { it.handler == "vide" }) throw IOException("No video track in the downloaded files")
+        val all = inputs.flatMap { readTracks(it) }
+        val video = if (audioOnly) null else all.firstOrNull { it.handler == "vide" }
+        val audio = all.firstOrNull { it.handler == "soun" }
+        if (!audioOnly && video == null) throw IOException("No video track in the downloaded files")
+        if (audioOnly && audio == null) throw IOException("This video has no sound")
+        val tracks = listOfNotNull(video, audio)
         tracks.forEach { if (it.samples.count == 0) throw IOException("${it.file.name}: track has no samples") }
 
         val durationMs = write(tracks, out)
-        val video = tracks.first { it.handler == "vide" }
         return Info(
-            width = (video.width shr 16).toInt(),
-            height = (video.height shr 16).toInt(),
-            videoCodec = video.sampleEntry,
-            audioCodec = tracks.firstOrNull { it.handler == "soun" }?.sampleEntry,
+            width = video?.let { (it.width shr 16).toInt() } ?: 0,
+            height = video?.let { (it.height shr 16).toInt() } ?: 0,
+            videoCodec = video?.sampleEntry,
+            audioCodec = audio?.sampleEntry,
             durationSec = durationMs / 1000.0,
         )
     }
@@ -75,7 +85,7 @@ object Mp4Remuxer {
                 val moovBox = topLevel(raf).firstOrNull { it.type == "moov" } ?: return null
                 val m = raf.readBox(moovBox)
                 val moov = m.boxes(0, m.size).first()
-                val traks = m.boxes(moov.body, moov.end).filter { it.type == "trak" }.map { parseTrak(m, it, file) }
+                val traks = m.boxes(moov.body, moov.end).filter { it.type == "trak" }.map { parseTrak(m, it, file, withSamples = false) }
                 val video = traks.firstOrNull { it.handler == "vide" } ?: return null
                 var seconds = 0.0
                 val mvhd = m.child(moov, "mvhd")
@@ -146,7 +156,8 @@ object Mp4Remuxer {
 
     private class Trex(val duration: Long, val size: Long, val flags: Long)
 
-    private fun readFragmentedTracks(file: File): List<TrackIn> = RandomAccessFile(file, "r").use { raf ->
+    /** Samples come from the moov's sample tables (normal MP4) and/or from moof fragments (DASH). */
+    private fun readTracks(file: File): List<TrackIn> = RandomAccessFile(file, "r").use { raf ->
         val top = topLevel(raf)
         val moovBox = top.firstOrNull { it.type == "moov" } ?: throw IOException("${file.name}: no moov box")
         val m = raf.readBox(moovBox)
@@ -166,10 +177,18 @@ object Mp4Remuxer {
             val f = raf.readBox(box)
             parseMoof(f, box.start, byId, trex, fileLength)
         }
+        for (t in tracks) {
+            val s = t.samples
+            for (i in 0 until s.count) {
+                if (s.offsets[i] + (s.sizes[i].toLong() and U32_MAX) > fileLength) {
+                    throw IOException("${file.name}: sample data past end of file")
+                }
+            }
+        }
         tracks
     }
 
-    private fun parseTrak(m: ByteArray, trak: MBox, file: File): TrackIn {
+    private fun parseTrak(m: ByteArray, trak: MBox, file: File, withSamples: Boolean = true): TrackIn {
         val tkhd = m.child(trak, "tkhd") ?: throw IOException("${file.name}: no tkhd")
         val p = tkhd.body
         val tv1 = m.u8(p) == 1
@@ -208,7 +227,7 @@ object Mp4Remuxer {
             }
         }
 
-        return TrackIn(
+        val track = TrackIn(
             file = file,
             trackId = trackId,
             handler = handler,
@@ -224,6 +243,92 @@ object Mp4Remuxer {
             sampleEntry = m.type(stsd.body + 12),
             editMediaTime = editMediaTime,
         )
+        if (withSamples) readSampleTable(m, stbl, track, file)
+        return track
+    }
+
+    /** Normal (non-fragmented) MP4: samples listed in stsz/stco/stsc/stts/ctts/stss. */
+    private fun readSampleTable(m: ByteArray, stbl: MBox, t: TrackIn, file: File) {
+        val stsz = m.child(stbl, "stsz") ?: return
+        val count = m.u32(stsz.body + 8).toInt()
+        if (count <= 0) return // DASH init segment: samples are in the fragments
+        val fixedSize = m.u32(stsz.body + 4)
+        if (fixedSize == 0L && stsz.body + 12 + 4L * count > stsz.end) throw IOException("${file.name}: broken stsz")
+
+        val stco = m.child(stbl, "stco")
+        val co64 = m.child(stbl, "co64")
+        val chunkOffsets: LongArray = when {
+            stco != null -> {
+                val n = m.u32(stco.body + 4).toInt()
+                if (stco.body + 8 + 4L * n > stco.end) throw IOException("${file.name}: broken stco")
+                LongArray(n) { m.u32(stco.body + 8 + 4 * it) }
+            }
+            co64 != null -> {
+                val n = m.u32(co64.body + 4).toInt()
+                if (co64.body + 8 + 8L * n > co64.end) throw IOException("${file.name}: broken co64")
+                LongArray(n) { m.u64(co64.body + 8 + 8 * it) }
+            }
+            else -> throw IOException("${file.name}: no chunk offsets")
+        }
+
+        val stsc = m.child(stbl, "stsc") ?: throw IOException("${file.name}: no stsc")
+        val stscCount = m.u32(stsc.body + 4).toInt()
+        if (stsc.body + 8 + 12L * stscCount > stsc.end) throw IOException("${file.name}: broken stsc")
+        val firstChunks = IntArray(stscCount) { m.u32(stsc.body + 8 + 12 * it).toInt() }
+        val perChunk = IntArray(stscCount) { m.u32(stsc.body + 12 + 12 * it).toInt() }
+
+        val durations = expandRuns(m, m.child(stbl, "stts"), count, file)
+        val ctts = m.child(stbl, "ctts")
+        val ctos = if (ctts != null) expandRuns(m, ctts, count, file) else IntArray(count)
+        val stss = m.child(stbl, "stss")
+        val sync = if (stss == null) {
+            BooleanArray(count) { true }
+        } else {
+            val n = m.u32(stss.body + 4).toInt()
+            if (stss.body + 8 + 4L * n > stss.end) throw IOException("${file.name}: broken stss")
+            BooleanArray(count).also { arr ->
+                for (k in 0 until n) {
+                    val idx = m.u32(stss.body + 8 + 4 * k).toInt() - 1
+                    if (idx in 0 until count) arr[idx] = true
+                }
+            }
+        }
+
+        var sample = 0
+        var entry = 0
+        for (chunk in chunkOffsets.indices) {
+            while (entry + 1 < stscCount && firstChunks[entry + 1] <= chunk + 1) entry++
+            val n = if (stscCount > 0) perChunk[entry] else 0
+            var offset = chunkOffsets[chunk]
+            for (k in 0 until n) {
+                if (sample >= count) break
+                val sz = if (fixedSize != 0L) fixedSize.toInt() else m.s32(stsz.body + 12 + 4 * sample)
+                t.samples.add(offset, sz, durations[sample], ctos[sample], sync[sample])
+                offset += sz.toLong() and U32_MAX
+                sample++
+            }
+        }
+        if (sample != count) throw IOException("${file.name}: sample table lists $count samples, found $sample")
+    }
+
+    /** stts / ctts: (count, value) runs -> one value per sample. */
+    private fun expandRuns(m: ByteArray, box: MBox?, count: Int, file: File): IntArray {
+        val out = IntArray(count)
+        if (box == null) return out
+        val n = m.u32(box.body + 4).toInt()
+        if (box.body + 8 + 8L * n > box.end) throw IOException("${file.name}: broken '${box.type}'")
+        var i = 0
+        for (k in 0 until n) {
+            val runLength = m.u32(box.body + 8 + 8 * k)
+            val value = m.s32(box.body + 12 + 8 * k)
+            var r = 0L
+            while (r < runLength && i < count) {
+                out[i++] = value
+                r++
+            }
+        }
+        if (i in 1 until count) for (j in i until count) out[j] = out[i - 1]
+        return out
     }
 
     private fun parseMoof(f: ByteArray, moofStart: Long, tracks: Map<Long, TrackIn>, trex: Map<Long, Trex>, fileLength: Long) {
@@ -376,6 +481,15 @@ object Mp4Remuxer {
     private fun movieDuration(t: TrackIn): Long = presentationDuration(t) * MOVIE_TIMESCALE / t.timescale
 
     private fun ftyp(tracks: List<TrackIn>): ByteArray = box("ftyp") {
+        if (tracks.none { it.handler == "vide" }) {
+            // Audio only: an .m4a file
+            writeBytes("M4A ")
+            writeInt(0)
+            writeBytes("M4A ")
+            writeBytes("isom")
+            writeBytes("mp42")
+            return@box
+        }
         writeBytes("isom")
         writeInt(512)
         writeBytes("isom")

@@ -10,7 +10,8 @@ import java.io.IOException
 
 /**
  * Saves into the gallery: videos to Movies/Reel Saver, photos to Pictures/Reel Saver
- * (Android only accepts photos under Pictures or DCIM). No storage permission needed on Android 10+.
+ * (Android only accepts photos under Pictures or DCIM), audio to Music/Reel Saver.
+ * No storage permission needed on Android 10+.
  */
 object GallerySaver {
     const val FOLDER = "Reel Saver"
@@ -35,6 +36,16 @@ object GallerySaver {
                 MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
             ),
             type.mime,
+        )
+
+    /** M4A (AAC) into Music/Reel Saver, where music apps find it. */
+    fun saveAudio(context: Context, file: File, displayName: String): Saved =
+        Saved(
+            insert(
+                context, file, displayName, "audio/mp4", "${Environment.DIRECTORY_MUSIC}/$FOLDER",
+                MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+            ),
+            "audio/mp4",
         )
 
     /** Reads the file's first bytes, since Instagram's URLs all end in .jpg whatever the format. */
