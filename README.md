@@ -1,7 +1,7 @@
 # Stow
 
 A personal Android app that saves videos, photos and sound from links. Share a post to Stow from any app,
-or paste one or more links. (Until December 2026 it was called Reel Saver; the repository kept that name.)
+or paste one or more links. (Until December 2026 it was called Reel Saver.)
 
 ## What it does
 
