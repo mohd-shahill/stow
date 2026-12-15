@@ -45,7 +45,7 @@ shows which sites work without it.
 GitHub Actions builds the APK on every push (`.github/workflows/build.yml`). A push to `main` is also published as a release
 (`v2.0.<run number>`) with the APK attached. Phones need 64-bit ARM and Android 10 or newer.
 
-A commit message containing `[device]` also runs **Device test**: it installs the app on an Android emulator, downloads from several
+**Device test** (run by hand from the Actions tab) installs the app on an Android emulator, downloads from several
 sites, checks the files with ffprobe and takes screenshots (`tools/device_test.py`).
 
 The release APK is signed with the key in the repository secrets `KEYSTORE_B64` and `KEYSTORE_PASSWORD`. Keep it: Android only installs

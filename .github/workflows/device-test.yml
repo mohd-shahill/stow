@@ -1,14 +1,12 @@
 name: Device test
 
 # Installs the app on an Android emulator, downloads from several sites and takes screenshots.
-# Runs when a commit message contains [device], or by hand.
+# Run by hand from the Actions tab.
 on:
-  push:
   workflow_dispatch:
 
 jobs:
   emulator:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[device]')
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
