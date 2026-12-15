@@ -1,0 +1,47 @@
+{
+ "id": "3l3vgf77uco2g",
+ "title": "Test title",
+ "uploader": "Some Uploader",
+ "duration": null,
+ "thumbnail": "https://example.com/t.jpg",
+ "extractor_key": "Bluesky",
+ "formats": [
+  {
+   "url": "https://example.com/hls-655",
+   "format_id": "hls-655",
+   "ext": "mp4",
+   "vcodec": "avc1.64001e",
+   "acodec": "mp4a.40.2",
+   "width": 640,
+   "height": 360,
+   "fps": null,
+   "tbr": 655.6,
+   "abr": null,
+   "protocol": "m3u8_native"
+  },
+  {
+   "url": "https://example.com/hls-1240",
+   "format_id": "hls-1240",
+   "ext": "mp4",
+   "vcodec": "avc1.64001f",
+   "acodec": "mp4a.40.2",
+   "width": 1280,
+   "height": 720,
+   "fps": null,
+   "tbr": 1240.8,
+   "abr": null,
+   "protocol": "m3u8_native"
+  },
+  {
+   "url": "https://example.com/blob",
+   "format_id": "blob",
+   "ext": "mp4",
+   "width": 1920,
+   "height": 1080,
+   "tbr": null,
+   "abr": null,
+   "filesize": 6688967,
+   "protocol": "https"
+  }
+ ]
+}

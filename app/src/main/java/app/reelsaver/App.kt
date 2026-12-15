@@ -6,5 +6,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Notifications.createChannels(this)
+        Settings.load(this)
+        Library.load(this)
     }
 }

@@ -2,8 +2,6 @@ name: Site check
 
 # Which sites yt-dlp can read without browser imitation (like on the phone).
 on:
-  push:
-    paths: ['tools/site-check.py', '.github/workflows/site-check.yml']
   workflow_dispatch:
 
 jobs:

@@ -38,7 +38,8 @@ object XExtractor {
 
     sealed interface Result {
         data class Success(val post: Post) : Result
-        data class Failure(val message: String) : Result
+        /** [loginMayHelp]: X hid the post from logged-out viewers, so yt-dlp with an X login may get it. */
+        data class Failure(val message: String, val loginMayHelp: Boolean = false) : Result
     }
 
     suspend fun fetch(target: XLinks.Target, userAgent: String): Result = withContext(Dispatchers.IO) {
@@ -61,11 +62,11 @@ object XExtractor {
     }
 
     internal fun parse(tweet: JSONObject, id: String): Result {
-        if (tweet.optString("__typename") == "TweetTombstone") return Result.Failure(tombstoneMessage(tweet))
+        if (tweet.optString("__typename") == "TweetTombstone") return Result.Failure(tombstoneMessage(tweet), loginMayHelp = true)
         if (tweet.length() == 0) {
             return Result.Failure(
-                "X returned nothing for this post. It may be deleted, private, or marked sensitive " +
-                    "(those need an X login, which Reel Saver doesn't support yet)."
+                "X returned nothing for this post. It may be deleted, private, or marked sensitive.",
+                loginMayHelp = true,
             )
         }
         val post = XPlanner.post(tweet, id)
@@ -91,7 +92,7 @@ object XExtractor {
                 instanceFollowRedirects = false
                 connectTimeout = 15_000
                 readTimeout = 15_000
-                setRequestProperty("User-Agent", "ReelSaver/1.0")
+                setRequestProperty("User-Agent", "Stow/2.0")
             }
             try {
                 val location = conn.getHeaderField("Location") ?: return current
@@ -142,7 +143,14 @@ object XPlanner {
         val username = source.optJSONObject("user")?.str("screen_name")
             ?: tweet.optJSONObject("user")?.str("screen_name")
         val items = medias.mapNotNull { item(it) }
-        return Post(source.str("id_str") ?: id, username, items, medias.size - items.size)
+        val postId = source.str("id_str") ?: id
+        return Post(
+            postId, username, items, medias.size - items.size,
+            title = source.str("text")?.let { firstLine(it) },
+            thumbnailUrl = medias.firstNotNullOfOrNull { it.str("media_url_https") }?.let { "${it.substringBefore('?')}?name=small" },
+            site = Site.X,
+            sourceUrl = "https://x.com/${username ?: "i"}/status/$postId",
+        )
     }
 
     private fun mediaOf(t: JSONObject): List<JSONObject> {

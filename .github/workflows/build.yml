@@ -3,6 +3,7 @@ name: Build APK
 on:
   push:
     branches: ['**']
+    paths-ignore: ['tools/site-check.py', 'tools/device_test.py', '.github/workflows/site-check.yml', '.github/workflows/device-test.yml']
   workflow_dispatch:
     inputs:
       video_url:
@@ -99,23 +100,23 @@ jobs:
       - name: Rename APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/release/*.apk "out/ReelSaver-${GITHUB_RUN_NUMBER}.apk"
+          cp app/build/outputs/apk/release/*.apk "out/Stow-${GITHUB_RUN_NUMBER}.apk"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: ReelSaver-apk
+          name: Stow-apk
           path: out/*.apk
           if-no-files-found: error
 
-      # Every push to main becomes a release v1.0.<run number> (same as the app's versionName),
+      # Every push to main becomes a release v2.0.<run number> (same as the app's versionName),
       # with the APK attached and the commit titles since the previous release as notes.
       - name: Publish GitHub release (main only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="v1.0.${GITHUB_RUN_NUMBER}"
-          apk="out/ReelSaver-${GITHUB_RUN_NUMBER}.apk"
+          tag="v2.0.${GITHUB_RUN_NUMBER}"
+          apk="out/Stow-${GITHUB_RUN_NUMBER}.apk"
           prev=$(git describe --tags --abbrev=0 2>/dev/null || true)
           range="HEAD"
           [ -n "$prev" ] && range="$prev..HEAD"
@@ -124,12 +125,12 @@ jobs:
             git log --no-merges --format='- %s' "$range"
             echo
             echo "## Install"
-            echo "On your phone, download **ReelSaver-${GITHUB_RUN_NUMBER}.apk** below and open it."
+            echo "On your phone, download **Stow-${GITHUB_RUN_NUMBER}.apk** below and open it."
             echo "It installs over the previous version and keeps your settings."
           } > release-notes.md
           cat release-notes.md
           gh release create "$tag" "$apk" \
-            --title "Reel Saver ${tag#v}" \
+            --title "Stow ${tag#v}" \
             --notes-file release-notes.md \
             --target "$GITHUB_SHA" \
             --latest

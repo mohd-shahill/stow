@@ -9,14 +9,17 @@ import java.io.File
 import java.io.IOException
 
 /**
- * Saves into the gallery: videos to Movies/Reel Saver, photos to Pictures/Reel Saver
- * (Android only accepts photos under Pictures or DCIM), audio to Music/Reel Saver.
+ * Saves into the gallery: videos to Movies/Stow, photos to Pictures/Stow
+ * (Android only accepts photos under Pictures or DCIM), audio to Music/Stow.
  * No storage permission needed on Android 10+.
  */
 object GallerySaver {
-    const val FOLDER = "Reel Saver"
+    const val FOLDER = "Stow"
 
-    data class Saved(val uri: Uri, val mime: String)
+    /** The album's name before the app was renamed. */
+    const val OLD_FOLDER = "Reel Saver"
+
+    data class Saved(val uri: Uri, val mime: String, val sizeBytes: Long)
 
     data class ImageType(val mime: String, val extension: String)
 
@@ -27,6 +30,7 @@ object GallerySaver {
                 MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
             ),
             mime,
+            file.length(),
         )
 
     fun saveImage(context: Context, file: File, displayName: String, type: ImageType): Saved =
@@ -36,9 +40,10 @@ object GallerySaver {
                 MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
             ),
             type.mime,
+            file.length(),
         )
 
-    /** M4A (AAC) into Music/Reel Saver, where music apps find it. */
+    /** M4A (AAC) into Music/Stow, where music apps find it. */
     fun saveAudio(context: Context, file: File, displayName: String, mime: String = "audio/mp4"): Saved =
         Saved(
             insert(
@@ -46,6 +51,7 @@ object GallerySaver {
                 MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
             ),
             mime,
+            file.length(),
         )
 
     /** Reads the file's first bytes, since Instagram's URLs all end in .jpg whatever the format. */
@@ -59,7 +65,7 @@ object GallerySaver {
             ascii(0, 4) == "RIFF" && ascii(8, 4) == "WEBP" -> ImageType("image/webp", "webp")
             ascii(4, 4) == "ftyp" && ascii(8, 4) in setOf("avif", "avis") -> ImageType("image/avif", "avif")
             ascii(4, 4) == "ftyp" && ascii(8, 4) in setOf("heic", "heix", "mif1", "msf1") -> ImageType("image/heic", "heic")
-            else -> throw IOException("Instagram sent something that isn't a photo")
+            else -> throw IOException("The site sent something that isn't a photo")
         }
     }
 

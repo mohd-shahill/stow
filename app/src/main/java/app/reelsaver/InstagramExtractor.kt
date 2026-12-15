@@ -92,7 +92,7 @@ class InstagramExtractor(private val context: Context, private val host: ViewGro
                 if (path.startsWith("/accounts/login") || path.startsWith("/challenge")) {
                     finish(
                         Result.LoginRequired(
-                            if (Session.isLoggedIn()) "Your Instagram login has expired or needs a check. Log in again."
+                            if (Accounts.isLoggedIn(Site.INSTAGRAM)) "Your Instagram login has expired or needs a check. Log in again."
                             else "Instagram is asking for a login before it shows this post."
                         )
                     )

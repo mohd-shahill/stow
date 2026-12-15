@@ -1,0 +1,86 @@
+{
+ "id": "664281013778109217",
+ "title": "Test title",
+ "uploader": null,
+ "duration": 57.7,
+ "thumbnail": "https://example.com/t.jpg",
+ "extractor_key": "Pinterest",
+ "formats": [
+  {
+   "url": "https://example.com/V_HLSV4-501",
+   "format_id": "V_HLSV4-501",
+   "ext": "mp4",
+   "vcodec": "avc1.4d4020",
+   "acodec": "mp4a.40.2",
+   "width": 240,
+   "height": 424,
+   "fps": 30,
+   "tbr": 501.261,
+   "abr": null,
+   "protocol": "m3u8_native"
+  },
+  {
+   "url": "https://example.com/V_HLSV4-781",
+   "format_id": "V_HLSV4-781",
+   "ext": "mp4",
+   "vcodec": "avc1.4d4020",
+   "acodec": "mp4a.40.2",
+   "width": 360,
+   "height": 640,
+   "fps": 30,
+   "tbr": 781.059,
+   "abr": null,
+   "protocol": "m3u8_native"
+  },
+  {
+   "url": "https://example.com/V_HLSV4-1123",
+   "format_id": "V_HLSV4-1123",
+   "ext": "mp4",
+   "vcodec": "avc1.4d4020",
+   "acodec": "mp4a.40.2",
+   "width": 480,
+   "height": 852,
+   "fps": 30,
+   "tbr": 1123.353,
+   "abr": null,
+   "protocol": "m3u8_native"
+  },
+  {
+   "url": "https://example.com/V_HLSV4-1613",
+   "format_id": "V_HLSV4-1613",
+   "ext": "mp4",
+   "vcodec": "avc1.4d4020",
+   "acodec": "mp4a.40.2",
+   "width": 640,
+   "height": 1136,
+   "fps": 30,
+   "tbr": 1613.093,
+   "abr": null,
+   "protocol": "m3u8_native"
+  },
+  {
+   "url": "https://example.com/V_HLSV4-2460",
+   "format_id": "V_HLSV4-2460",
+   "ext": "mp4",
+   "vcodec": "avc1.64001f",
+   "acodec": "mp4a.40.2",
+   "width": 720,
+   "height": 1280,
+   "fps": 30,
+   "tbr": 2460.275,
+   "abr": null,
+   "protocol": "m3u8_native"
+  },
+  {
+   "url": "https://example.com/V_720P",
+   "format_id": "V_720P",
+   "ext": "mp4",
+   "width": 1080,
+   "height": 1920,
+   "tbr": null,
+   "abr": null,
+   "filesize_approx": null,
+   "protocol": "https"
+  }
+ ]
+}

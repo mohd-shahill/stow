@@ -1,0 +1,37 @@
+{
+ "id": "7151241570371948544",
+ "title": "Test title",
+ "uploader": null,
+ "duration": null,
+ "thumbnail": "https://example.com/t.jpg",
+ "extractor_key": "LinkedIn",
+ "formats": [
+  {
+   "url": "https://example.com/0",
+   "format_id": "0",
+   "ext": "mp4",
+   "tbr": 58.062,
+   "abr": null,
+   "filesize_approx": null,
+   "protocol": "https"
+  },
+  {
+   "url": "https://example.com/1",
+   "format_id": "1",
+   "ext": "mp4",
+   "tbr": 125.498,
+   "abr": null,
+   "filesize_approx": null,
+   "protocol": "https"
+  },
+  {
+   "url": "https://example.com/2",
+   "format_id": "2",
+   "ext": "mp4",
+   "tbr": 142.65,
+   "abr": null,
+   "filesize_approx": null,
+   "protocol": "https"
+  }
+ ]
+}

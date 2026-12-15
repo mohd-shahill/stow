@@ -8,9 +8,6 @@ import os
 import subprocess
 
 SITES = {
-    "reddit": ["https://www.reddit.com/r/Unexpected/comments/1cl9h0u/the_insurance_claim_will_be_interesting/",
-               "https://www.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/",
-               "https://www.reddit.com/comments/124pp33"],
     "tiktok": ["https://www.tiktok.com/@patroxofficial/video/6742501081818877190",
                "https://www.tiktok.com/@moxypatch/video/7206382937372134662",
                "https://www.tiktok.com/@hara_yoimiya/video/7253412088251534594"],

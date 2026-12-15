@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- See-through window so the share flow looks like a small card over Instagram. -->
-    <style name="Theme.ReelSaver.Translucent" parent="@android:style/Theme.Translucent.NoTitleBar">
+    <style name="Theme.Stow" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+
+    <!-- See-through window, so the sheet slides over the app the link came from. -->
+    <style name="Theme.Stow.Sheet" parent="@android:style/Theme.Translucent.NoTitleBar">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowNoTitle">true</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation</item>
     </style>
 </resources>

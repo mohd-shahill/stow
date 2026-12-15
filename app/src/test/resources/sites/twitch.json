@@ -1,0 +1,21 @@
+{
+ "id": "396245304",
+ "title": "Test title",
+ "uploader": "Some Uploader",
+ "duration": 32,
+ "thumbnail": "https://example.com/t.jpg",
+ "extractor_key": "TwitchClips",
+ "formats": [
+  {
+   "url": "https://example.com/1080",
+   "format_id": "1080",
+   "ext": "mp4",
+   "height": 1080,
+   "fps": 0,
+   "tbr": null,
+   "abr": null,
+   "filesize_approx": null,
+   "protocol": "https"
+  }
+ ]
+}

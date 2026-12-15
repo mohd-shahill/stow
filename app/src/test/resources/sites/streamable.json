@@ -1,0 +1,38 @@
+{
+ "id": "dnd1",
+ "title": "Test title",
+ "uploader": null,
+ "duration": 61.516,
+ "thumbnail": "https://example.com/t.jpg",
+ "extractor_key": "Streamable",
+ "formats": [
+  {
+   "url": "https://example.com/mp4-mobile",
+   "format_id": "mp4-mobile",
+   "ext": "mp4",
+   "vcodec": "h264",
+   "acodec": null,
+   "width": 640,
+   "height": 360,
+   "fps": 30,
+   "tbr": null,
+   "abr": null,
+   "filesize": 12171177,
+   "protocol": "https"
+  },
+  {
+   "url": "https://example.com/mp4",
+   "format_id": "mp4",
+   "ext": "mp4",
+   "vcodec": "h264",
+   "acodec": null,
+   "width": 1280,
+   "height": 720,
+   "fps": 30,
+   "tbr": null,
+   "abr": null,
+   "filesize": 19286494,
+   "protocol": "https"
+  }
+ ]
+}

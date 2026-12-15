@@ -19,12 +19,12 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = buildNumber
-        versionName = "1.0.$buildNumber"
+        versionName = "2.0.$buildNumber"
 
         // yt-dlp's Python and ffmpeg are native programs; ship only the 64-bit ARM ones (every recent phone)
         // to keep the APK size down.
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += listOfNotNull("arm64-v8a", findProperty("extraAbi") as String?) // extraAbi: for the emulator test
         }
     }
 

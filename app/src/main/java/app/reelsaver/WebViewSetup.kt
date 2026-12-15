@@ -5,6 +5,7 @@ import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebView
+import java.io.File
 
 object WebViewSetup {
     @Volatile
@@ -25,32 +26,69 @@ object WebViewSetup {
         return ua
     }
 
+    /** [desktop] for Instagram (its desktop page is the one the app reads); phone layout elsewhere. */
     @SuppressLint("SetJavaScriptEnabled")
-    fun configure(webView: WebView) {
+    fun configure(webView: WebView, desktop: Boolean = true) {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = true
-            userAgentString = userAgent(webView.context)
+            userAgentString = if (desktop) {
+                userAgent(webView.context)
+            } else {
+                // The plain Chrome-on-Android agent, without the WebView markers some login pages refuse.
+                userAgentString.replace("; wv", "").replace(Regex("""Version/[\d.]+ """), "")
+            }
         }
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
     }
 }
 
-/** Instagram login state, kept in the WebView cookie store on this phone only. */
-object Session {
-    private val SESSION_COOKIE = Regex("""(?:^|;\s*)sessionid=[^;\s]+""")
+/** Optional logins. The cookies stay in the WebView's cookie store on this phone. */
+object Accounts {
+    private fun cookies(site: Site): Map<String, String> =
+        runCatching { CookieManager.getInstance().getCookie(site.cookieUrl) }.getOrNull().orEmpty()
+            .split(';')
+            .mapNotNull { pair ->
+                val name = pair.substringBefore('=', "").trim()
+                val value = pair.substringAfter('=', "").trim()
+                if (name.isEmpty() || value.isEmpty()) null else name to value
+            }
+            .toMap()
 
-    fun isLoggedIn(): Boolean =
-        CookieManager.getInstance().getCookie("https://www.instagram.com")
-            ?.let { SESSION_COOKIE.containsMatchIn(it) } == true
+    fun isLoggedIn(site: Site): Boolean = site.sessionCookie != null && cookies(site).containsKey(site.sessionCookie)
 
-    fun logOut(done: () -> Unit) {
-        val cookies = CookieManager.getInstance()
-        cookies.removeAllCookies {
-            cookies.flush()
-            done()
+    /** Removes this site's cookies only; other logins stay. */
+    fun logOut(site: Site) {
+        val manager = CookieManager.getInstance()
+        val host = site.cookieUrl.removePrefix("https://").trimEnd('/')
+        val domain = host.removePrefix("www.")
+        for (name in cookies(site).keys) {
+            for (scope in listOf("", "; Domain=.$domain", "; Domain=.$host")) {
+                manager.setCookie(site.cookieUrl, "$name=; Max-Age=0; Path=/; Secure$scope")
+            }
+        }
+        manager.flush()
+    }
+
+    /**
+     * The site's cookies as a cookies.txt for yt-dlp, or null when there are none.
+     * Private to the app; the caller deletes it after the run.
+     */
+    fun cookieFile(context: Context, site: Site): File? {
+        if (site == Site.OTHER || site == Site.YOUTUBE) return null
+        val all = cookies(site)
+        if (all.isEmpty()) return null
+        val domain = site.cookieUrl.removePrefix("https://").removePrefix("www.").trimEnd('/')
+        val expires = System.currentTimeMillis() / 1000 + 30L * 24 * 3600
+        val dir = File(context.noBackupFilesDir, "cookies").apply { mkdirs() }
+        return File.createTempFile("c", ".txt", dir).apply {
+            writeText(
+                "# Netscape HTTP Cookie File\n" + all.entries.joinToString("") { (name, value) ->
+                    ".$domain\tTRUE\t/\tTRUE\t$expires\t$name\t$value\n"
+                }
+            )
         }
     }
 }

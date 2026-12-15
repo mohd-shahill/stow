@@ -1,0 +1,22 @@
+{
+ "id": "62986583",
+ "title": "Test title",
+ "uploader": "Some Uploader",
+ "duration": 143.206,
+ "thumbnail": "https://example.com/t.jpg",
+ "extractor_key": "Soundcloud",
+ "formats": [
+  {
+   "url": "https://example.com/hls_aac_96k",
+   "format_id": "hls_aac_96k",
+   "ext": "m4a",
+   "vcodec": "none",
+   "acodec": "mp4a.40.2",
+   "tbr": 96,
+   "abr": 96,
+   "filesize_approx": 1718471,
+   "protocol": "m3u8_native",
+   "format_note": null
+  }
+ ]
+}

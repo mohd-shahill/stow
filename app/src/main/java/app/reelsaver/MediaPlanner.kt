@@ -16,24 +16,37 @@ data class VideoChoice(
     val height: Int,
     val bitrate: Long, // bits per second, video + audio; 0 if unknown
     val codec: String, // "H.264", "VP9", or "" if unknown
-    val formatSpec: String? = null, // YouTube: yt-dlp -f value
+    val formatSpec: String? = null, // yt-dlp -f value
+    val sizeBytes: Long = 0, // 0 if the site doesn't say
 ) {
-    val shortSide: Int get() = minOf(width, height)
+    /** The "1080" of 1080p, also for upright video; some sites give only the height. */
+    val shortSide: Int get() = if (width > 0 && height > 0) minOf(width, height) else maxOf(width, height)
+
+    /** "1080p", or "Original" when the site doesn't give a size. */
+    val headline: String get() = if (shortSide > 0) "${shortSide}p" else "Original"
+
+    /** "1080×1920 · VP9 60fps" */
+    val detail: String
+        get() = listOf(if (width > 0 && height > 0) resolution else "", codec).filter { it.isNotBlank() }.joinToString(" · ")
+
+    /** Real or estimated file size in bytes; 0 if unknown. */
+    fun size(durationSec: Double): Long = when {
+        sizeBytes > 0 -> sizeBytes
+        bitrate > 0 && durationSec > 0 -> (bitrate * durationSec / 8).toLong()
+        else -> 0
+    }
+
     val resolution: String get() = if (width > 0 && height > 0) "${width}×${height}" else "standard"
 
     /** "720×406 VP9" */
     val name: String get() = "$resolution $codec".trim()
 
-    /** "720×406 VP9 · 1.7 Mbps · ~4.6 MB" */
-    fun label(durationSec: Double): String = buildString {
-        append(name)
-        if (bitrate > 0) append(" · ").append(String.format(Locale.US, "%.1f Mbps", bitrate / 1e6))
-        if (bitrate > 0 && durationSec > 0) append(" · ~").append(sizeText(bitrate * durationSec / 8))
-    }
 }
 
 fun sizeText(bytes: Double): String =
-    if (bytes >= 1e6) String.format(Locale.US, "%.1f MB", bytes / 1e6)
+    if (bytes >= 1e9) String.format(Locale.US, "%.1f GB", bytes / 1e9)
+    else if (bytes >= 1e7) String.format(Locale.US, "%.0f MB", bytes / 1e6)
+    else if (bytes >= 1e6) String.format(Locale.US, "%.1f MB", bytes / 1e6)
     else "${(bytes / 1e3).toInt().coerceAtLeast(1)} KB"
 
 /** One photo or video of a post. A video lists every quality on offer, best first. */
@@ -45,20 +58,47 @@ data class PostItem(
     val durationSec: Double = 0.0,
     val hasAudio: Boolean = true,
     val audioBitrate: Long = 0,
-    val infoJsonPath: String? = null, // YouTube: saved yt-dlp -J answer
+    val audioCodec: String = "AAC",
+    val infoJsonPath: String? = null, // saved yt-dlp -J answer
 ) {
     val isPhoto: Boolean get() = photoUrl != null
+
+    /** A song or podcast: there's no video to choose. */
+    val isSoundOnly: Boolean get() = !isPhoto && choices.isEmpty() && fallbackUrl == null
 }
 
-/** Everything downloadable in one Instagram/X post or YouTube video, before the user picks format and quality. */
-data class Post(val id: String, val username: String?, val items: List<PostItem>, val skipped: Int) {
+/** Everything downloadable in one post or video, before the user picks format and quality. */
+data class Post(
+    val id: String,
+    val username: String?,
+    val items: List<PostItem>,
+    val skipped: Int,
+    val title: String? = null,
+    val thumbnailUrl: String? = null,
+    val site: Site = Site.OTHER,
+    val sourceUrl: String = "",
+) {
     val photos: Int get() = items.count { it.isPhoto }
-    val videos: Int get() = items.size - photos
-    val firstVideo: PostItem? get() = items.firstOrNull { !it.isPhoto }
+    val sounds: Int get() = items.count { it.isSoundOnly }
+    val videos: Int get() = items.size - photos - sounds
+    val firstVideo: PostItem? get() = items.firstOrNull { !it.isPhoto && !it.isSoundOnly }
     val hasAudio: Boolean get() = items.any { !it.isPhoto && it.hasAudio }
 
     /** "1 video and 3 photos" */
-    val summary: String get() = countText(videos, "video", photos, "photo")
+    val summary: String get() = countText(videos, "video", photos, "photo", sounds, "audio file")
+
+    /** The choice of [firstVideo] a quality setting means; null = the best one. */
+    fun choiceFor(quality: Quality): VideoChoice? {
+        val limit = quality.maxShortSide ?: return null
+        val choices = firstVideo?.choices.orEmpty()
+        val pick = choices.firstOrNull { it.shortSide in 1..limit } ?: choices.lastOrNull()
+        return pick.takeIf { it != choices.firstOrNull() }
+    }
+
+    /** Download plan for a quality setting, without asking. */
+    fun resolve(quality: Quality, userAgent: String): DownloadPlan =
+        if (quality == Quality.AUDIO && hasAudio) resolve(Format.AUDIO, null, userAgent)
+        else resolve(Format.VIDEO, choiceFor(quality), userAgent)
 
     /**
      * [picked] is a choice of [firstVideo]; null = best quality everywhere.
@@ -69,11 +109,14 @@ data class Post(val id: String, val username: String?, val items: List<PostItem>
         val entries = items.mapNotNull { item ->
             when {
                 item.isPhoto -> if (format == Format.VIDEO) photoEntry(item) else null
-                format == Format.AUDIO -> audioEntry(item)
+                format == Format.AUDIO || item.isSoundOnly -> audioEntry(item)
                 else -> videoEntry(item, picked)
             }
         }
-        return DownloadPlan(id, username, userAgent, entries, items.size - entries.size + skipped)
+        return DownloadPlan(
+            id, username, userAgent, entries, items.size - entries.size + skipped,
+            title = title, thumbnailUrl = thumbnailUrl, site = site, sourceUrl = sourceUrl,
+        )
     }
 
     private fun photoEntry(item: PostItem) = MediaEntry(
@@ -87,8 +130,8 @@ data class Post(val id: String, val username: String?, val items: List<PostItem>
             val kbps = if (item.audioBitrate > 0) " ${item.audioBitrate / 1000} kbps" else ""
             return MediaEntry(
                 videoUrl = null, audioUrl = null, progressiveUrl = null,
-                quality = "AAC$kbps audio", codec = "aac", audioOnly = true,
-                ytInfoPath = item.infoJsonPath, ytFormat = YouTubePlanner.AUDIO_FORMAT,
+                quality = "${item.audioCodec}$kbps audio", codec = "aac", audioOnly = true,
+                ytInfoPath = item.infoJsonPath, ytFormat = InfoPlanner.AUDIO_FORMAT, durationSec = item.durationSec,
             )
         }
         val dashAudio = item.choices.firstNotNullOfOrNull { it.audioUrl }
@@ -98,18 +141,18 @@ data class Post(val id: String, val username: String?, val items: List<PostItem>
         val kbps = if (item.audioBitrate > 0) " ${item.audioBitrate / 1000} kbps" else ""
         return MediaEntry(
             videoUrl = null, audioUrl = dashAudio, progressiveUrl = file,
-            quality = "AAC$kbps audio", codec = "aac", audioOnly = true,
+            quality = "AAC$kbps audio", codec = "aac", audioOnly = true, durationSec = item.durationSec,
         )
     }
 
     private fun videoEntry(item: PostItem, picked: VideoChoice?): MediaEntry? {
         val choice = pick(item, picked)
-            ?: return item.fallbackUrl?.let { MediaEntry(null, null, it, "standard", "mp4") }
+            ?: return item.fallbackUrl?.let { MediaEntry(null, null, it, "standard", "mp4", durationSec = item.durationSec) }
         if (choice.formatSpec != null) {
             return MediaEntry(
                 videoUrl = null, audioUrl = null, progressiveUrl = null,
                 quality = choice.name, codec = choice.codec,
-                ytInfoPath = item.infoJsonPath, ytFormat = choice.formatSpec,
+                ytInfoPath = item.infoJsonPath, ytFormat = choice.formatSpec, durationSec = item.durationSec,
             )
         }
         return MediaEntry(
@@ -118,6 +161,7 @@ data class Post(val id: String, val username: String?, val items: List<PostItem>
             progressiveUrl = choice.fileUrl ?: item.fallbackUrl,
             quality = choice.name,
             codec = choice.codec,
+            durationSec = item.durationSec,
         )
     }
 
@@ -131,6 +175,10 @@ data class Post(val id: String, val username: String?, val items: List<PostItem>
         return if (picked.bitrate > 0) fits.minByOrNull { abs(it.bitrate - picked.bitrate) } else fits.first()
     }
 }
+
+/** The first line of a caption, without trailing links. */
+internal fun firstLine(text: String): String? =
+    text.lineSequence().map { it.replace(Regex("""https?://\S+"""), "").trim() }.firstOrNull { it.isNotEmpty() }?.take(160)
 
 private fun countText(a: Int, aName: String, b: Int, bName: String, c: Int = 0, cName: String = ""): String =
     listOfNotNull(
@@ -153,8 +201,9 @@ data class MediaEntry(
     val codec: String,
     val imageUrl: String? = null,
     val audioOnly: Boolean = false,
-    val ytInfoPath: String? = null, // YouTube: downloaded by yt-dlp from this saved answer
+    val ytInfoPath: String? = null, // downloaded by yt-dlp from this saved answer
     val ytFormat: String? = null,
+    val durationSec: Double = 0.0,
 ) {
     val isPhoto: Boolean get() = imageUrl != null && videoUrl == null && progressiveUrl == null
 }
@@ -166,8 +215,13 @@ data class DownloadPlan(
     val entries: List<MediaEntry>,
     /** Items in the post that weren't downloaded (nothing usable, or not in the chosen format). */
     val skippedCount: Int,
+    val title: String? = null,
+    val thumbnailUrl: String? = null,
+    val site: Site = Site.OTHER,
+    val sourceUrl: String = "",
 ) {
-    val title: String get() = "@${username ?: "unknown"} · $shortcode"
+    /** What to call it in lists and notifications. */
+    val displayTitle: String get() = title?.takeIf { it.isNotBlank() } ?: "${site.label} post by ${username ?: "unknown"}"
 
     val photos: Int get() = entries.count { it.isPhoto }
     val audios: Int get() = entries.count { it.audioOnly }
@@ -181,6 +235,10 @@ data class DownloadPlan(
         put("username", username ?: JSONObject.NULL)
         put("userAgent", userAgent)
         put("skippedCount", skippedCount)
+        put("title", title ?: JSONObject.NULL)
+        put("thumbnailUrl", thumbnailUrl ?: JSONObject.NULL)
+        put("site", site.name)
+        put("sourceUrl", sourceUrl)
         put("entries", JSONArray().apply {
             entries.forEach { e ->
                 put(JSONObject().apply {
@@ -193,6 +251,7 @@ data class DownloadPlan(
                     put("audioOnly", e.audioOnly)
                     put("ytInfoPath", e.ytInfoPath ?: JSONObject.NULL)
                     put("ytFormat", e.ytFormat ?: JSONObject.NULL)
+                    put("durationSec", e.durationSec)
                 })
             }
         })
@@ -213,6 +272,7 @@ data class DownloadPlan(
                     audioOnly = e.optBoolean("audioOnly"),
                     ytInfoPath = e.str("ytInfoPath"),
                     ytFormat = e.str("ytFormat"),
+                    durationSec = e.optDouble("durationSec", 0.0),
                 )
             }
             return DownloadPlan(
@@ -221,6 +281,10 @@ data class DownloadPlan(
                 userAgent = o.getString("userAgent"),
                 entries = entries,
                 skippedCount = o.optInt("skippedCount"),
+                title = o.str("title"),
+                thumbnailUrl = o.str("thumbnailUrl"),
+                site = Site.named(o.str("site")),
+                sourceUrl = o.str("sourceUrl").orEmpty(),
             )
         }
     }
@@ -240,7 +304,23 @@ object InstagramPlanner {
             listOf(item)
         }
         val items = medias.mapNotNull { videoItem(it, canDecode) ?: photoItem(it) }
-        return Post(shortcode, username, items, medias.size - items.size)
+        return Post(
+            shortcode, username, items, medias.size - items.size,
+            title = item.optJSONObject("caption")?.str("text")?.let { firstLine(it) },
+            thumbnailUrl = thumbnail(item) ?: medias.firstNotNullOfOrNull { thumbnail(it) },
+            site = Site.INSTAGRAM,
+            sourceUrl = "https://www.instagram.com/p/$shortcode/",
+        )
+    }
+
+    /** A small version of the cover or photo, for the share card. */
+    private fun thumbnail(m: JSONObject): String? {
+        val arr = m.optJSONObject("image_versions2")?.optJSONArray("candidates") ?: return null
+        val all = (0 until arr.length()).mapNotNull { i ->
+            arr.optJSONObject(i)?.let { c -> c.str("url")?.let { PhotoPicker.Candidate(it, c.optInt("width"), c.optInt("height")) } }
+        }
+        val uncropped = all.filter { !it.cropped }.ifEmpty { all }
+        return (uncropped.firstOrNull { maxOf(it.width, if (it.isOriginal) 0 else it.sizeLimit) in 400..800 } ?: uncropped.lastOrNull())?.url
     }
 
     private fun videoItem(m: JSONObject, canDecode: (String) -> Boolean): PostItem? {

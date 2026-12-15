@@ -1,0 +1,103 @@
+{
+ "id": "10155529876156509",
+ "title": "Test title",
+ "uploader": "Some Uploader",
+ "duration": 44.181,
+ "thumbnail": "https://example.com/t.jpg",
+ "extractor_key": "Facebook",
+ "formats": [
+  {
+   "url": "https://example.com/1406037693452367a",
+   "format_id": "1406037693452367a",
+   "ext": "m4a",
+   "vcodec": "none",
+   "acodec": "mp4a.40.29",
+   "width": null,
+   "height": null,
+   "fps": null,
+   "tbr": 49.237,
+   "abr": 49.237,
+   "filesize": null,
+   "protocol": "https",
+   "format_note": "DASH audio"
+  },
+  {
+   "url": "https://example.com/sd",
+   "format_id": "sd",
+   "ext": "mp4",
+   "tbr": null,
+   "abr": null,
+   "filesize_approx": null,
+   "protocol": "https"
+  },
+  {
+   "url": "https://example.com/hd",
+   "format_id": "hd",
+   "ext": "mp4",
+   "tbr": null,
+   "abr": null,
+   "filesize_approx": null,
+   "protocol": "https"
+  },
+  {
+   "url": "https://example.com/1740195447241844v",
+   "format_id": "1740195447241844v",
+   "ext": "mp4",
+   "vcodec": "vp09.00.21.08.01.02.02.02.00",
+   "acodec": "none",
+   "width": 360,
+   "height": 360,
+   "fps": null,
+   "tbr": 348.76,
+   "abr": 0,
+   "filesize": null,
+   "protocol": "https",
+   "format_note": "DASH video"
+  },
+  {
+   "url": "https://example.com/1740195463908509v",
+   "format_id": "1740195463908509v",
+   "ext": "mp4",
+   "vcodec": "vp09.00.30.08.01.02.02.02.00",
+   "acodec": "none",
+   "width": 540,
+   "height": 540,
+   "fps": null,
+   "tbr": 823.768,
+   "abr": 0,
+   "filesize": null,
+   "protocol": "https",
+   "format_note": "DASH video"
+  },
+  {
+   "url": "https://example.com/1740195453908510v",
+   "format_id": "1740195453908510v",
+   "ext": "mp4",
+   "vcodec": "vp09.00.30.08.01.02.02.02.00",
+   "acodec": "none",
+   "width": 720,
+   "height": 720,
+   "fps": null,
+   "tbr": 1358.794,
+   "abr": 0,
+   "filesize": null,
+   "protocol": "https",
+   "format_note": "DASH video"
+  },
+  {
+   "url": "https://example.com/1740195457241843v",
+   "format_id": "1740195457241843v",
+   "ext": "mp4",
+   "vcodec": "vp09.00.40.08.01.02.02.02.00",
+   "acodec": "none",
+   "width": 1080,
+   "height": 1080,
+   "fps": null,
+   "tbr": 1872.083,
+   "abr": 0,
+   "filesize": null,
+   "protocol": "https",
+   "format_note": "DASH video"
+  }
+ ]
+}
