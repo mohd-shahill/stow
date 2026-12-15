@@ -27,6 +27,9 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          # The virtual phone needs about 8 GB
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk /usr/local/share/boost /usr/share/swift
+          df -h / | tail -1
           sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
       - uses: reactivecircus/android-emulator-runner@v2
         with:
