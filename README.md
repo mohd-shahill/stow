@@ -52,3 +52,10 @@ The release APK is signed with the key in the repository secrets `KEYSTORE_B64` 
 an update signed with the same key. The application ID is still `app.reelsaver` for the same reason.
 
 Local build (JDK 17 and the Android SDK): open the folder in Android Studio, or run `gradle assembleDebug`.
+
+## Licence
+
+Stow is free software under the [GNU General Public License v3.0](LICENSE). You can use, change and share it under the same licence.
+
+It's built with [youtubedl-android](https://github.com/yausername/youtubedl-android) and [FFmpeg](https://ffmpeg.org) (both GPL-3.0 here),
+and [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense).
