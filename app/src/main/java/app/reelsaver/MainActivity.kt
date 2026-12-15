@@ -33,7 +33,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 
 private enum class Tab(val label: String, val icon: ImageVector) {
-    HOME("Download", StowIcons.Save), LIBRARY("Library", StowIcons.Grid), SETTINGS("Settings", StowIcons.Tune)
+    HOME("Home", StowIcons.Save), LIBRARY("Library", StowIcons.Grid), SETTINGS("Settings", StowIcons.Tune)
 }
 
 class MainActivity : ComponentActivity() {

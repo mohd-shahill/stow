@@ -59,7 +59,12 @@ def wait_for(*wanted, seconds=60):
     """The first of [wanted] that shows up (exact text), or None."""
     end = time.time() + seconds
     while time.time() < end:
-        for text, x, y in screen():
+        now = screen()
+        stuck = next((n for n in now if n[0] == "Wait"), None)
+        if stuck and any("isn't responding" in n[0] for n in now):
+            shell(f"input tap {stuck[1]} {stuck[2]}")
+            continue
+        for text, x, y in now:
             if text in wanted:
                 return text, x, y
         time.sleep(1)
@@ -112,8 +117,18 @@ def save(name, url, seconds):
 
 
 shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
-shell("settings put system font_scale 1.0")
+# The virtual phone is slow: no "isn't responding" boxes from Android itself, and time to settle.
+shell("settings put global hide_error_dialogs 1")
+shell("settings put secure show_first_crash_dialog 0")
+for _ in range(40):
+    load = float((shell("cat /proc/loadavg") or "99").split()[0])
+    if load < 4:
+        break
+    time.sleep(6)
+print("load before starting:", shell("cat /proc/loadavg").strip(), flush=True)
+shell("input keyevent HOME")
 open_app()
+time.sleep(6)
 shot("home-empty")
 
 results = []
@@ -144,7 +159,7 @@ for mode in ("light", "dark"):
     shell(f"cmd uimode night {'yes' if mode == 'dark' else 'no'}")
     time.sleep(2)
     open_app()
-    tap("Download", 5)
+    tap("Home", 5)
     shot(f"home-{mode}")
     tap("Library")
     time.sleep(2)
@@ -163,7 +178,7 @@ shell("cmd uimode night no")
 
 # several links at once, pasted into the box
 open_app()
-tap("Download", 5)
+tap("Home", 5)
 before = len(library())
 box = wait_for("Link to a post or video. Several links work too.", seconds=10)
 if box:
